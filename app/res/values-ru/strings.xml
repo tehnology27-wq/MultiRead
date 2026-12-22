@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Читалка</string>
+    <string name="home_subtitle">Чтение и поиск в PDF, DOC, DOCX, XLS, XLSX, CSV, TXT, RTF, DWG, DXF, MD и изображениях (JPG, TIFF, BMP, SVG)</string>
+    <string name="open_pdf">Открыть документ</string>
+    <string name="recent_title">НЕДАВНИЕ</string>
+    <string name="recent_empty">Здесь появятся документы, которые вы открывали.</string>
+    <string name="home_hint">Открывайте PDF, DOC, DOCX, XLS, XLSX, CSV, TXT, RTF, DWG, DXF, MD и изображения. Ищите текст, выделяйте его маркерами, копируйте, сохраняйте копию в PDF или экспортируйте текст.</string>
+    <string name="open_other">Открыть другой файл</string>
+
+    <string name="cd_back">Назад</string>
+    <string name="cd_search">Поиск в документе</string>
+    <string name="cd_more">Ещё</string>
+    <string name="cd_close">Закрыть</string>
+    <string name="cd_prev_match">Предыдущее совпадение</string>
+    <string name="cd_next_match">Следующее совпадение</string>
+    <string name="cd_prev_page">Предыдущая страница</string>
+    <string name="cd_next_page">Следующая страница</string>
+    <string name="cd_remove_recent">Удалить из недавних</string>
+
+    <string name="loading_file">Открытие документа…</string>
+    <string name="loading_copy">Копирование файла…</string>
+    <string name="loading_text">Подготовка текста…</string>
+    <string name="indexing_progress">Подготовка текста %1$d/%2$d</string>
+    <string name="indexing_short">Подготовка текста…</string>
+    <string name="error_open">Не удалось открыть документ</string>
+    <string name="error_no_access">Файл больше недоступен. Откройте его снова.</string>
+    <string name="error_corrupt">Файл повреждён или его не удалось прочитать.</string>
+    <string name="error_unsupported">Этот формат не поддерживается.</string>
+    <string name="archive_empty">Архив пуст.</string>
+    <string name="error_archive">Не удалось прочитать архив.</string>
+    <string name="error_unsupported_title">Неподдерживаемый формат</string>
+    <string name="error_unsupported_file">Файл «%1$s» (%2$s) не поддерживается.</string>
+    <string name="error_convert">Не удалось прочитать документ.</string>
+    <string name="doc_no_text">Документ не содержит текста или поддерживаемых изображений.</string>
+    <string name="error_render">Не удалось отобразить страницу.</string>
+    <string name="error_unknown">Неизвестная ошибка</string>
+    <string name="empty_document">В документе нет страниц.</string>
+
+    <string name="search_hint">Поиск в документе</string>
+    <string name="search_none">Нет совпадений</string>
+    <string name="search_no_text">В документе нет текстового слоя</string>
+    <string name="search_index_failed">Не удалось извлечь текст из документа</string>
+    <string name="match_count">%1$d/%2$d</string>
+    <string name="page_of">%1$d / %2$d</string>
+    <string name="page_of_desc">Страница %1$d из %2$d</string>
+    <string name="page_compact">%1$d / %2$d</string>
+    <string name="page_short">Стр. %1$d</string>
+    <string name="pages_count">Страниц: %1$d</string>
+    <string name="subtitle_pdf">PDF · %1$d стр.</string>
+    <string name="subtitle_pages">%1$s · %2$d стр.</string>
+    <string name="unknown_pages">PDF</string>
+
+    <string name="copy">Копировать</string>
+    <string name="select_all">Выделить всё</string>
+    <string name="share">Поделиться</string>
+    <string name="copied">Скопировано</string>
+    <string name="nothing_selected">Ничего не выделено</string>
+    <string name="selection_action">Выделенный текст</string>
+
+    <string name="save_copy">Сохранить файл как…</string>
+    <string name="save_to_downloads">Сохранить в Загрузки</string>
+    <string name="saved_to_downloads">Сохранено в Загрузки/%1$s</string>
+    <string name="export_text">Экспорт текста</string>
+    <string name="print">Печать</string>
+    <string name="open_with">Открыть в другом приложении…</string>
+    <string name="info">Свойства</string>
+
+    <string name="save_success">Сохранено</string>
+    <string name="save_failed">Не удалось сохранить файл</string>
+    <string name="export_success">Текст экспортирован</string>
+    <string name="export_failed">Не удалось экспортировать текст</string>
+    <string name="export_no_text">Нет текста для экспорта</string>
+    <string name="share_chooser">Поделиться PDF</string>
+    <string name="open_with_chooser">Открыть с помощью</string>
+    <string name="print_job">Печать PDF</string>
+    <string name="print_failed">Не удалось отправить документ на печать</string>
+
+    <string name="password_title">Защищённый PDF</string>
+    <string name="password_message">Введите пароль документа.</string>
+    <string name="password_hint">Пароль</string>
+    <string name="password_wrong">Неверный пароль. Попробуйте ещё раз.</string>
+    <string name="password_required">Файл защищён паролем</string>
+    <string name="ok">ОК</string>
+    <string name="cancel">Отмена</string>
+
+    <string name="sheet_title">Лист</string>
+    <string name="prev_sheet">Предыдущий лист</string>
+    <string name="next_sheet">Следующий лист</string>
+    <string name="details_title">Свойства</string>
+    <string name="details_message">Имя: %1$s\nТип: %2$s\nСтраниц: %3$d\nРазмер: %4$s\nЗащита: %5$s\nТекстовый слой: %6$s</string>
+    <string name="details_encrypted">защищён паролем</string>
+    <string name="details_not_encrypted">нет</string>
+    <string name="details_text_yes">доступен</string>
+    <string name="details_text_no">недоступен</string>
+    <string name="details_text_processing">подготавливается</string>
+
+    <string name="go_to_page">Перейти к странице</string>
+    <string name="go_to_page_hint">Номер страницы (1–%1$d)</string>
+    <string name="go">Перейти</string>
+    <string name="page_number_invalid">Неверный номер страницы</string>
+    <string name="remove_recent">Удалить «%1$s» из недавних?</string>
+    <string name="remove">Удалить</string>
+    <string name="cancel_short">Отмена</string>
+
+    <string name="no_text_layer">На этой странице нет выделяемого текста</string>
+    <string name="text_loading">Извлечение текста…</string>
+    <string name="fit_width">По ширине</string>
+    <string name="zoom_reset">Сбросить масштаб</string>
+</resources>

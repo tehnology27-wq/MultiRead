@@ -1,0 +1,1083 @@
+package com.opencode.pdfreader;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.ProgressDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.print.PrintManager;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.PopupMenu;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException;
+
+import java.io.File;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public final class ViewerActivity extends Activity implements PdfView.Listener {
+    private static final int REQ_SAVE_COPY = 3001;
+    private static final int REQ_EXPORT_TEXT = 3002;
+    private static final int REQ_OPEN_OTHER = 3003;
+
+    private PdfView pdfView;
+    private PdfDocumentModel model;
+    private final ExecutorService loader = Executors.newSingleThreadExecutor();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final AtomicInteger loadGeneration = new AtomicInteger();
+    private final AtomicBoolean loadCancelled = new AtomicBoolean(false);
+    private volatile boolean destroyed;
+
+    private String uriString;
+    private String documentName;
+    private int initialPage;
+    private int currentPage;
+    private int pageCount;
+    private String passwordUsed;
+
+    private LinearLayout topBar;
+    private LinearLayout searchBar;
+    private LinearLayout bottomBar;
+    private LinearLayout selectionBar;
+    private TextView titleView;
+    private TextView subtitleView;
+    private TextView pageIndicator;
+    private android.widget.ImageButton prevPageButton;
+    private android.widget.ImageButton nextPageButton;
+    private int currentSheetIndex = -1;
+    private TextView searchCount;
+    private TextView loadingText;
+    private TextView loadingPercent;
+    private ProgressBar loadingProgress;
+    private Button loadingCancel;
+    private ProgressBar searchProgress;
+    private EditText searchInput;
+    private View loadingOverlay;
+    private View errorView;
+    private TextView errorTitle;
+    private TextView errorMessage;
+
+    private boolean chromeVisible = true;
+    private boolean searchOpen;
+    private String query = "";
+    private int searchToken;
+    private List<PdfDocumentModel.SearchMatch> searchMatches = new ArrayList<>();
+    private int currentMatch = -1;
+    private final Runnable searchRunnable = new Runnable() {
+        @Override
+        public void run() {
+            performSearch(searchInput == null ? "" : searchInput.getText().toString());
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_viewer);
+
+        pdfView = findViewById(R.id.pdf_view);
+        topBar = findViewById(R.id.top_bar);
+        searchBar = findViewById(R.id.search_bar);
+        bottomBar = findViewById(R.id.bottom_bar);
+        selectionBar = findViewById(R.id.selection_bar);
+        titleView = findViewById(R.id.doc_title);
+        subtitleView = findViewById(R.id.doc_subtitle);
+        pageIndicator = findViewById(R.id.page_indicator);
+        searchCount = findViewById(R.id.search_count);
+        loadingText = findViewById(R.id.loading_text);
+        loadingPercent = findViewById(R.id.loading_percent);
+        loadingProgress = findViewById(R.id.loading_progress);
+        loadingCancel = findViewById(R.id.loading_cancel);
+        loadingCancel.setOnClickListener(v -> {
+            loadCancelled.set(true);
+            loadingCancel.setEnabled(false);
+        });
+        searchProgress = findViewById(R.id.search_progress);
+        searchInput = findViewById(R.id.search_input);
+        loadingOverlay = findViewById(R.id.loading_overlay);
+        errorView = findViewById(R.id.error_view);
+        errorTitle = findViewById(R.id.error_title);
+        errorMessage = findViewById(R.id.error_message);
+
+        bottomBar.setVisibility(View.GONE);
+        setupListeners();
+
+        Intent intent = getIntent();
+        Uri data = intent == null ? null : intent.getData();
+        uriString = intent == null ? null : intent.getStringExtra(MainActivity.EXTRA_URI);
+        if (uriString == null && data != null) uriString = data.toString();
+        documentName = intent == null ? null : intent.getStringExtra(MainActivity.EXTRA_NAME);
+        initialPage = intent == null ? 0 : intent.getIntExtra(MainActivity.EXTRA_PAGE, 0);
+        if (documentName == null && data != null) documentName = Utils.displayName(this, data);
+        if (documentName == null) documentName = "document.pdf";
+        if (uriString != null && Utils.isArchiveName(documentName)) {
+            Intent archive = new Intent(this, ArchiveActivity.class);
+            archive.setData(Uri.parse(uriString));
+            archive.putExtra(MainActivity.EXTRA_URI, uriString);
+            archive.putExtra(MainActivity.EXTRA_NAME, documentName);
+            archive.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(archive);
+            finish();
+            return;
+        }
+        titleView.setText(documentName);
+        subtitleView.setText(R.string.unknown_pages);
+        if (uriString == null) {
+            showError(getString(R.string.error_open), getString(R.string.error_no_access));
+            return;
+        }
+        Uri uri = Uri.parse(uriString);
+        Utils.takePersistableRead(this, uri);
+        startLoad(uri, documentName, initialPage, null);
+    }
+
+    private void setupListeners() {
+        findViewById(R.id.btn_back).setOnClickListener(v -> onBackPressed());
+        findViewById(R.id.btn_search).setOnClickListener(v -> openSearch());
+        findViewById(R.id.btn_more).setOnClickListener(v -> showOverflow(v));
+        findViewById(R.id.btn_search_close).setOnClickListener(v -> closeSearch());
+        findViewById(R.id.btn_prev_match).setOnClickListener(v -> moveMatch(-1));
+        findViewById(R.id.btn_next_match).setOnClickListener(v -> moveMatch(1));
+        prevPageButton = findViewById(R.id.btn_prev_page);
+        nextPageButton = findViewById(R.id.btn_next_page);
+        prevPageButton.setOnClickListener(v -> movePage(-1));
+        nextPageButton.setOnClickListener(v -> movePage(1));
+        findViewById(R.id.btn_fit_width).setOnClickListener(v -> pdfView.resetZoom());
+        pageIndicator.setOnClickListener(v -> {
+            if (model != null && !model.getSheetMarks().isEmpty()) {
+                showSheetPicker();
+            } else {
+                showGoToPage();
+            }
+        });
+        findViewById(R.id.btn_open_other).setOnClickListener(v -> openPicker());
+
+        findViewById(R.id.action_copy).setOnClickListener(v -> copySelection());
+        findViewById(R.id.action_select_all).setOnClickListener(v -> pdfView.selectAll());
+        findViewById(R.id.action_share).setOnClickListener(v -> shareSelection());
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                handler.removeCallbacks(searchRunnable);
+                final String q = s == null ? "" : s.toString();
+                if (q.trim().isEmpty()) {
+                    query = "";
+                    searchToken++;
+                    searchMatches = new ArrayList<>();
+                    currentMatch = -1;
+                    if (model != null) model.cancelSearch();
+                    pdfView.clearSearch();
+                    updateSearchCount();
+                } else {
+                    handler.postDelayed(searchRunnable, 260);
+                }
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+            }
+        });
+        searchInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH
+                    || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                handler.removeCallbacks(searchRunnable);
+                performSearch(searchInput.getText().toString());
+                hideKeyboard();
+                return true;
+            }
+            return false;
+        });
+
+        pdfView.setListener(this);
+    }
+
+    private void startLoad(Uri uri, String name, int page, String password) {
+        if (uri == null) {
+            showError(getString(R.string.error_open), getString(R.string.error_no_access));
+            return;
+        }
+        final int generation = loadGeneration.incrementAndGet();
+        final String requestedName = name;
+        passwordUsed = password;
+        loadCancelled.set(false);
+        showLoading(getString(R.string.loading_file), true);
+        hideError();
+        final DocumentConverter.ProgressCallback conversionProgress =
+                new DocumentConverter.ProgressCallback() {
+                    @Override
+                    public void onProgress(int done, int total) {
+                        if (total > 0) {
+                            runOnUiThread(() ->
+                                    updateConversionProgress(done, total, generation));
+                        }
+                    }
+
+                    @Override
+                    public boolean isCancelled() {
+                        return loadCancelled.get()
+                                || generation != loadGeneration.get();
+                    }
+                };
+        loader.execute(() -> {
+            try {
+                PdfDocumentModel m = PdfDocumentModel.open(getApplicationContext(), uri,
+                        requestedName, password, conversionProgress);
+                runOnUiThread(() -> {
+                    if (destroyed || generation != loadGeneration.get()) {
+                        m.close();
+                        return;
+                    }
+                    onDocumentReady(m, uri, page);
+                });
+            } catch (PdfDocumentModel.PasswordRequiredException e) {
+                runOnUiThread(() -> {
+                    if (destroyed || generation != loadGeneration.get()) return;
+                    hideLoading();
+                    showPasswordDialog(uri, requestedName, page, null, false);
+                });
+            } catch (InvalidPasswordException e) {
+                runOnUiThread(() -> {
+                    if (destroyed || generation != loadGeneration.get()) return;
+                    hideLoading();
+                    showPasswordDialog(uri, requestedName, page, password, true);
+                });
+            } catch (DocumentConverter.ConversionCancelledException e) {
+                runOnUiThread(() -> {
+                    if (destroyed || generation != loadGeneration.get()) return;
+                    hideLoading();
+                    finish();
+                });
+            } catch (Throwable t) {
+                runOnUiThread(() -> {
+                    if (destroyed || generation != loadGeneration.get()) return;
+                    hideLoading();
+                    if (t instanceof DocumentConverter.UnsupportedFormatException) {
+                        showError(getString(R.string.error_unsupported_title),
+                                Utils.unsupportedMessage(this, requestedName));
+                    } else {
+                        showError(getString(R.string.error_open), errorText(t));
+                    }
+                });
+            }
+        });
+    }
+
+    private String errorText(Throwable t) {
+        if (t instanceof DocumentConverter.UnsupportedFormatException) {
+            return getString(R.string.error_unsupported);
+        }
+        if (t instanceof DocumentConverter.ConversionException) {
+            return getString(R.string.error_convert);
+        }
+        String message = t == null ? null : t.getMessage();
+        if (message == null || message.trim().isEmpty()) {
+            return getString(R.string.error_corrupt);
+        }
+        if (message.toLowerCase(Locale.ROOT).contains("password")) {
+            return getString(R.string.password_required);
+        }
+        return message;
+    }
+
+    private void onDocumentReady(PdfDocumentModel newModel, Uri uri, int page) {
+        if (model != null) {
+            model.close();
+        }
+        model = newModel;
+        documentName = model.getDisplayName();
+        uriString = uri.toString();
+        pageCount = model.getPageCount();
+        currentPage = Math.max(0, Math.min(pageCount - 1, page));
+        titleView.setText(documentName);
+        subtitleView.setText(getString(R.string.subtitle_pages, model.getFormatLabel(), pageCount));
+        hideLoading();
+        hideError();
+        pdfView.setDocument(model, currentPage);
+        model.setProgressListener((done, total) -> {
+            if (!searchOpen || query.trim().isEmpty()) return;
+            searchProgress.setVisibility(View.VISIBLE);
+            searchProgress.setMax(Math.max(1, total));
+            searchProgress.setProgress(done);
+            if (done >= total) {
+                searchProgress.setVisibility(View.GONE);
+            }
+        });
+        model.startIndexing();
+        updatePageIndicator(currentPage);
+        bottomBar.setVisibility(chromeVisible ? View.VISIBLE : View.GONE);
+        RecentStore.upsert(this, uriString, documentName, currentPage);
+    }
+
+    private void showPasswordDialog(final Uri uri, final String name, final int page,
+                                    final String previousPassword, final boolean wrong) {
+        final EditText input = new EditText(this);
+        input.setHint(R.string.password_hint);
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        int pad = Utils.dp(this, 20);
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(pad, Utils.dp(this, 6), pad, 0);
+        wrap.addView(input, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(R.string.password_title)
+                .setMessage(wrong ? R.string.password_wrong : R.string.password_message)
+                .setView(wrap)
+                .setPositiveButton(R.string.ok, null)
+                .setNegativeButton(R.string.cancel, (d, w) -> finish());
+        final AlertDialog dialog = builder.create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String pwd = input.getText().toString();
+                    dialog.dismiss();
+                    startLoad(uri, name, page, pwd);
+                }));
+        dialog.setOnCancelListener(d -> finish());
+        dialog.show();
+    }
+
+    private void openSearch() {
+        searchOpen = true;
+        query = "";
+        searchMatches = new ArrayList<>();
+        currentMatch = -1;
+        if (pdfView != null) pdfView.clearSelection();
+        searchBar.setVisibility(View.VISIBLE);
+        topBar.setVisibility(View.GONE);
+        searchInput.setText("");
+        searchInput.requestFocus();
+        searchCount.setText("");
+        searchProgress.setVisibility(View.GONE);
+        postShowKeyboard(searchInput);
+        if (model != null && !model.isIndexed()) {
+            searchProgress.setVisibility(View.VISIBLE);
+            searchProgress.setProgress(0);
+        }
+    }
+
+    private void closeSearch() {
+        searchOpen = false;
+        query = "";
+        searchToken++;
+        handler.removeCallbacks(searchRunnable);
+        searchInput.setText("");
+        searchBar.setVisibility(View.GONE);
+        topBar.setVisibility(chromeVisible ? View.VISIBLE : View.GONE);
+        searchCount.setText("");
+        searchProgress.setVisibility(View.GONE);
+        searchMatches = new ArrayList<>();
+        currentMatch = -1;
+        if (model != null) model.cancelSearch();
+        if (pdfView != null) pdfView.clearSearch();
+        hideKeyboard();
+    }
+
+    private void performSearch(String raw) {
+        final String q = raw == null ? "" : raw.trim();
+        query = q;
+        final int token = ++searchToken;
+        if (q.isEmpty()) {
+            searchMatches = new ArrayList<>();
+            currentMatch = -1;
+            if (pdfView != null) pdfView.clearSearch();
+            updateSearchCount();
+            return;
+        }
+        if (model == null) return;
+        searchCount.setText("…");
+        if (!model.isIndexed()) {
+            searchProgress.setVisibility(View.VISIBLE);
+            searchProgress.setProgress(0);
+        }
+        model.search(q, matches -> {
+            if (token != searchToken || !q.equals(query)) return;
+            searchMatches = matches != null ? matches : new ArrayList<>();
+            currentMatch = searchMatches.isEmpty() ? -1 : 0;
+            if (pdfView != null) {
+                if (searchMatches.isEmpty()) {
+                    pdfView.clearSearch();
+                } else {
+                    pdfView.setSearchResults(searchMatches, 0);
+                }
+            }
+            updateSearchCount();
+            searchProgress.setVisibility(View.GONE);
+            if (searchMatches.isEmpty() && model != null
+                    && model.isIndexed() && !model.hasTextLayer()) {
+                Utils.toast(this, getString(R.string.search_no_text));
+            }
+        });
+    }
+
+    private void updateSearchCount() {
+        if (!searchOpen) return;
+        if (searchMatches == null || searchMatches.isEmpty()) {
+            searchCount.setText("0/0");
+            return;
+        }
+        int index = Math.max(0, currentMatch);
+        searchCount.setText(getString(R.string.match_count, index + 1, searchMatches.size()));
+    }
+
+    private void moveMatch(int delta) {
+        if (searchMatches == null || searchMatches.isEmpty()) return;
+        int size = searchMatches.size();
+        currentMatch = ((currentMatch + delta) % size + size) % size;
+        pdfView.showMatch(currentMatch);
+        updateSearchCount();
+    }
+
+    private void movePage(int delta) {
+        if (model == null) return;
+        if (!model.getSheetMarks().isEmpty()) {
+            int target = currentSheetIndex + delta;
+            if (target < 0) target = 0;
+            if (target >= model.getSheetMarks().size()) {
+                target = model.getSheetMarks().size() - 1;
+            }
+            goToSheet(target);
+            return;
+        }
+        int target = pdfView.getCurrentPage() + delta;
+        if (target < 0) target = 0;
+        if (target >= pageCount) target = pageCount - 1;
+        pdfView.goToPage(target);
+        updatePageIndicator(target);
+    }
+
+    private int sheetIndexForPage(int page) {
+        java.util.List<DocumentConverter.SheetMark> marks = model.getSheetMarks();
+        int idx = 0;
+        for (int i = 0; i < marks.size(); i++) {
+            if (marks.get(i).page <= page) idx = i;
+            else break;
+        }
+        return idx;
+    }
+
+    private void goToSheet(int index) {
+        if (model == null || model.getSheetMarks().isEmpty()) return;
+        int clamped = Math.max(0, Math.min(model.getSheetMarks().size() - 1, index));
+        int page = model.getSheetMarks().get(clamped).page;
+        pdfView.goToPage(page);
+        updatePageIndicator(page);
+    }
+
+    private void showSheetPicker() {
+        if (model == null || model.getSheetMarks().isEmpty()) return;
+        java.util.List<DocumentConverter.SheetMark> marks = model.getSheetMarks();
+        String[] names = new String[marks.size()];
+        for (int i = 0; i < marks.size(); i++) names[i] = marks.get(i).name;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.sheet_title)
+                .setSingleChoiceItems(names, Math.max(0, currentSheetIndex),
+                        (dialog, which) -> {
+                            dialog.dismiss();
+                            goToSheet(which);
+                        })
+                .setNegativeButton(R.string.cancel_short, null)
+                .show();
+    }
+
+    private void showGoToPage() {
+        if (model == null) return;
+        final EditText input = new EditText(this);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setHint(getString(R.string.go_to_page_hint, pageCount));
+        input.setSingleLine(true);
+        int pad = Utils.dp(this, 20);
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(pad, Utils.dp(this, 6), pad, 0);
+        wrap.addView(input, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.go_to_page)
+                .setView(wrap)
+                .setPositiveButton(R.string.go, null)
+                .setNegativeButton(R.string.cancel_short, null)
+                .create();
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    int page;
+                    try {
+                        page = Integer.parseInt(input.getText().toString().trim());
+                    } catch (Exception e) {
+                        Utils.toast(this, getString(R.string.page_number_invalid));
+                        return;
+                    }
+                    if (page < 1 || page > pageCount) {
+                        Utils.toast(this, getString(R.string.page_number_invalid));
+                        return;
+                    }
+                    dialog.dismiss();
+                    pdfView.goToPage(page - 1);
+                    updatePageIndicator(page - 1);
+                }));
+        dialog.show();
+    }
+
+    private void copySelection() {
+        String text = pdfView.getSelectedText();
+        if (text == null || text.isEmpty()) {
+            Utils.toast(this, getString(R.string.nothing_selected));
+            return;
+        }
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text));
+        Utils.toast(this, getString(R.string.copied));
+    }
+
+    private final Runnable autoCopyRunnable = () -> {
+        String text = pdfView == null ? null : pdfView.getSelectedText();
+        if (text == null || text.isEmpty()) return;
+        try {
+            ClipboardManager cm = (ClipboardManager)
+                    getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText(
+                        getString(R.string.app_name), text));
+            }
+        } catch (Exception ignored) {
+        }
+    };
+
+    private void shareSelection() {
+        String text = pdfView.getSelectedText();
+        if (text == null || text.isEmpty()) {
+            Utils.toast(this, getString(R.string.nothing_selected));
+            return;
+        }
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, text);
+        startActivity(Intent.createChooser(send, getString(R.string.share)));
+    }
+
+    private void showOverflow(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.setGravity(Gravity.END);
+        menu.inflate(R.menu.viewer_menu);
+        menu.setOnMenuItemClickListener(item -> {
+            int id = item.getItemId();
+            if (id == R.id.action_save_copy) {
+                requestSaveCopy();
+                return true;
+            } else if (id == R.id.action_save_downloads) {
+                saveToDownloads();
+                return true;
+            } else if (id == R.id.action_export_text) {
+                requestExportText();
+                return true;
+            } else if (id == R.id.action_share) {
+                sharePdf();
+                return true;
+            } else if (id == R.id.action_print) {
+                printPdf();
+                return true;
+            } else if (id == R.id.action_open_with) {
+                openWith();
+                return true;
+            } else if (id == R.id.action_info) {
+                showInfo();
+                return true;
+            }
+            return false;
+        });
+        menu.show();
+    }
+
+    private void requestSaveCopy() {
+        if (model == null) return;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        if (model.hasRetainedOriginal()) {
+            // Suggest the original name/extension; the user can still type
+            // a .pdf name to get the converted PDF instead.
+            intent.setType(Utils.mimeForFileName(documentName));
+            intent.putExtra(Intent.EXTRA_TITLE, Utils.safeFileName(documentName));
+        } else {
+            intent.setType("application/pdf");
+            intent.putExtra(Intent.EXTRA_TITLE, Utils.pdfFileName(documentName));
+        }
+        startActivityForResult(intent, REQ_SAVE_COPY);
+    }
+
+    private void requestExportText() {
+        if (model == null) return;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, Utils.textFileName(documentName));
+        startActivityForResult(intent, REQ_EXPORT_TEXT);
+    }
+
+    private void saveToDownloads() {
+        if (model == null) return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            requestSaveCopy();
+            return;
+        }
+        final PdfDocumentModel m = model;
+        final String name = documentName;
+        showLoading(getString(R.string.loading_copy));
+        loader.execute(() -> {
+            final String saved = m.hasRetainedOriginal()
+                    ? DownloadsSaver.save(this, m.getOriginalFile(), name,
+                            Utils.mimeForFileName(name))
+                    : DownloadsSaver.save(this, m.getSourceFile(), name);
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                hideLoading();
+                Utils.toast(this, saved != null
+                        ? getString(R.string.saved_to_downloads, saved)
+                        : getString(R.string.save_failed));
+            });
+        });
+    }
+
+    private void saveCopyTo(Uri destination) {
+        final PdfDocumentModel m = model;
+        if (m == null) return;
+        // Keep the original extension the user accepted in the picker:
+        // only a name ending in the original extension gets the original
+        // bytes, anything else (e.g. renamed to .pdf) gets the PDF.
+        File source = m.getSourceFile();
+        if (m.hasRetainedOriginal()) {
+            String chosen = Utils.displayName(this, destination);
+            String chosenExt = DocumentConverter.extension(chosen);
+            String originalExt = DocumentConverter.extension(documentName);
+            if (!originalExt.isEmpty() && originalExt.equals(chosenExt)) {
+                source = m.getOriginalFile();
+            }
+        }
+        final File saveSource = source;
+        showLoading(getString(R.string.loading_copy));
+        loader.execute(() -> {
+            boolean ok = false;
+            OutputStream out = null;
+            try {
+                out = getContentResolver().openOutputStream(destination, "w");
+                if (out != null) {
+                    Utils.copyFile(saveSource, out);
+                    ok = true;
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (out != null) {
+                    try {
+                        out.close();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            final boolean success = ok;
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                hideLoading();
+                Utils.toast(this, getString(success ? R.string.save_success : R.string.save_failed));
+            });
+        });
+    }
+
+    private void exportTextTo(Uri destination) {
+        final PdfDocumentModel m = model;
+        if (m == null) return;
+        final ProgressDialog dialog = new ProgressDialog(this);
+        dialog.setMessage(getString(R.string.loading_text));
+        dialog.setCancelable(false);
+        dialog.show();
+        m.exportText(documentName, destination, success -> {
+            if (isFinishing() || destroyed) return;
+            if (dialog.isShowing()) dialog.dismiss();
+            if (!success) {
+                Utils.toast(this, getString(R.string.export_failed));
+                return;
+            }
+            if (!m.hasTextLayer()) {
+                Utils.toast(this, getString(R.string.export_no_text));
+            } else {
+                Utils.toast(this, getString(R.string.export_success));
+            }
+        });
+    }
+
+    private void sharePdf() {
+        if (model == null) return;
+        prepareSharedCopy(true);
+    }
+
+    private void openWith() {
+        if (model == null) return;
+        prepareSharedCopy(false);
+    }
+
+    private void prepareSharedCopy(final boolean share) {
+        final PdfDocumentModel m = model;
+        if (m == null) return;
+        Utils.toast(this, getString(R.string.loading_copy));
+        loader.execute(() -> {
+            File shared = null;
+            try {
+                File dir = new File(getCacheDir(), "shared");
+                if (!dir.exists() && !dir.mkdirs()) throw new Exception("cache");
+                String safe = Utils.pdfFileName(documentName);
+                shared = new File(dir, safe);
+                OutputStream out = new java.io.FileOutputStream(shared);
+                try {
+                    Utils.copyFile(m.getSourceFile(), out);
+                } finally {
+                    out.close();
+                }
+            } catch (Exception ignored) {
+                shared = null;
+            }
+            final File result = shared;
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                if (result == null) {
+                    Utils.toast(this, getString(R.string.save_failed));
+                    return;
+                }
+                Uri contentUri = SharedFileProvider.getUriForFile(this, result);
+                if (share) {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("application/pdf");
+                    send.putExtra(Intent.EXTRA_STREAM, contentUri);
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(send, getString(R.string.share_chooser)));
+                } else {
+                    Intent view = new Intent(Intent.ACTION_VIEW);
+                    view.setDataAndType(contentUri, "application/pdf");
+                    view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try {
+                        startActivity(Intent.createChooser(view, getString(R.string.open_with_chooser)));
+                    } catch (Exception e) {
+                        Utils.toast(this, getString(R.string.error_open));
+                    }
+                }
+            });
+        });
+    }
+
+    private void printPdf() {
+        if (model == null) return;
+        try {
+            PrintManager pm = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+            String job = documentName + " — " + getString(R.string.print_job);
+            PdfPrintAdapter adapter = new PdfPrintAdapter(this, model.getSourceFile(), job,
+                    model.getPageCount());
+            pm.print(job, adapter, null);
+        } catch (Exception e) {
+            Utils.toast(this, getString(R.string.print_failed));
+        }
+    }
+
+    private void showInfo() {
+        if (model == null) return;
+        String textState = model.describeTextLayer(this);
+        String encrypted = getString(model.isEncrypted()
+                ? R.string.details_encrypted : R.string.details_not_encrypted);
+        String message = getString(R.string.details_message,
+                documentName,
+                model.getFormatLabel(),
+                model.getPageCount(),
+                Utils.formatSize(model.getSize()),
+                encrypted,
+                textState);
+        TextView infoView = new TextView(this);
+        infoView.setText(message);
+        infoView.setTextIsSelectable(true);
+        infoView.setTextSize(15f);
+        infoView.setTextColor(getColor(R.color.text));
+        int pad = Utils.dp(this, 20);
+        infoView.setPadding(pad, pad / 2, pad, pad / 2);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.details_title)
+                .setView(infoView)
+                .setPositiveButton(R.string.ok, null)
+                .show();
+    }
+
+    private void openPicker() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, Utils.OPEN_MIME_TYPES);
+        try {
+            startActivityForResult(intent, REQ_OPEN_OTHER);
+        } catch (Exception e) {
+            Utils.toast(this, getString(R.string.error_open));
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null) return;
+        Uri uri = data.getData();
+        if (uri == null) return;
+        if (requestCode == REQ_SAVE_COPY) {
+            saveCopyTo(uri);
+        } else if (requestCode == REQ_EXPORT_TEXT) {
+            exportTextTo(uri);
+        } else if (requestCode == REQ_OPEN_OTHER) {
+            String name = Utils.displayName(this, uri);
+            if (Utils.isUnsupportedByName(name)) {
+                Utils.showUnsupportedDialog(this, name);
+                return;
+            }
+            Utils.takePersistableRead(this, uri);
+            if (Utils.isArchiveName(name)) {
+                Intent archive = new Intent(this, ArchiveActivity.class);
+                archive.setData(uri);
+                archive.putExtra(MainActivity.EXTRA_URI, uri.toString());
+                archive.putExtra(MainActivity.EXTRA_NAME, name);
+                archive.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT
+                        | Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(archive);
+                return;
+            }
+            // Open in a new viewer window; this document stays underneath.
+            Intent viewer = new Intent(this, ViewerActivity.class);
+            viewer.setData(uri);
+            viewer.putExtra(MainActivity.EXTRA_URI, uri.toString());
+            viewer.putExtra(MainActivity.EXTRA_NAME, name);
+            viewer.putExtra(MainActivity.EXTRA_PAGE, 0);
+            viewer.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(viewer);
+        }
+    }
+
+    @Override
+    public void onPageChanged(int page, int count) {
+        currentPage = page;
+        pageCount = count;
+        updatePageIndicator(page);
+    }
+
+    private void updatePageIndicator(int page) {
+        if (pageCount <= 0) {
+            pageIndicator.setText("");
+            return;
+        }
+        int p = Math.max(0, Math.min(pageCount - 1, page));
+        if (model != null && !model.getSheetMarks().isEmpty()) {
+            int idx = sheetIndexForPage(p);
+            currentSheetIndex = idx;
+            String name = model.getSheetMarks().get(idx).name;
+            pageIndicator.setText(name);
+            pageIndicator.setContentDescription(name);
+            if (prevPageButton != null) {
+                prevPageButton.setEnabled(idx > 0);
+                prevPageButton.setContentDescription(getString(R.string.prev_sheet));
+            }
+            if (nextPageButton != null) {
+                nextPageButton.setEnabled(idx < model.getSheetMarks().size() - 1);
+                nextPageButton.setContentDescription(getString(R.string.next_sheet));
+            }
+            return;
+        }
+        currentSheetIndex = -1;
+        pageIndicator.setText(getString(R.string.page_of, p + 1, pageCount));
+        pageIndicator.setContentDescription(getString(R.string.page_of_desc, p + 1, pageCount));
+    }
+
+    @Override
+    public void onSelectionChanged(String text) {
+        selectionBar.setVisibility(View.VISIBLE);
+        bottomBar.setVisibility(View.GONE);
+        if (searchOpen) hideKeyboard();
+        // Copy automatically once the selection settles (handles stop
+        // moving), instead of requiring the Copy button.
+        handler.removeCallbacks(autoCopyRunnable);
+        handler.postDelayed(autoCopyRunnable, 350);
+    }
+
+    @Override
+    public void onSelectionCleared() {
+        handler.removeCallbacks(autoCopyRunnable);
+        selectionBar.setVisibility(View.GONE);
+        if (chromeVisible) bottomBar.setVisibility(View.VISIBLE);
+    }
+
+    @Override
+    public void onToggleChrome() {
+        if (searchOpen) {
+            hideKeyboard();
+            return;
+        }
+        setChromeVisible(!chromeVisible);
+    }
+
+    private void setChromeVisible(boolean visible) {
+        chromeVisible = visible;
+        topBar.animate().alpha(visible ? 1f : 0f)
+                .translationY(visible ? 0f : -Utils.dp(this, 12))
+                .setDuration(180)
+                .withEndAction(() -> topBar.setVisibility(visible ? View.VISIBLE : View.GONE))
+                .start();
+        if (!selectionBar.isShown()) {
+            bottomBar.animate().alpha(visible ? 1f : 0f)
+                    .translationY(visible ? 0f : Utils.dp(this, 12))
+                    .setDuration(180)
+                    .withEndAction(() -> {
+                        if (!selectionBar.isShown()) {
+                            bottomBar.setVisibility(visible ? View.VISIBLE : View.GONE);
+                        }
+                    })
+                    .start();
+        }
+    }
+
+    private void showLoading(String message) {
+        showLoading(message, false);
+    }
+
+    private void showLoading(String message, boolean cancellable) {
+        loadingText.setText(message);
+        if (loadingProgress != null) {
+            loadingProgress.setIndeterminate(true);
+        }
+        if (loadingPercent != null) {
+            loadingPercent.setVisibility(View.GONE);
+        }
+        if (loadingCancel != null) {
+            loadingCancel.setEnabled(true);
+            loadingCancel.setVisibility(cancellable ? View.VISIBLE : View.GONE);
+        }
+        loadingOverlay.setVisibility(View.VISIBLE);
+    }
+
+    private void updateConversionProgress(int done, int total, int generation) {
+        if (destroyed || generation != loadGeneration.get()) return;
+        if (loadingProgress == null || loadingPercent == null || total <= 0) return;
+        loadingProgress.setIndeterminate(false);
+        loadingProgress.setMax(total);
+        loadingProgress.setProgress(done);
+        int percent = Math.round(done * 100f / total);
+        loadingPercent.setText(percent + "%");
+        loadingPercent.setVisibility(View.VISIBLE);
+    }
+
+    private void hideLoading() {
+        loadingOverlay.setVisibility(View.GONE);
+    }
+
+    private void showError(String title, String message) {
+        loadingOverlay.setVisibility(View.GONE);
+        errorTitle.setText(title);
+        errorMessage.setText(message);
+        errorView.setVisibility(View.VISIBLE);
+        bottomBar.setVisibility(View.GONE);
+    }
+
+    private void hideError() {
+        errorView.setVisibility(View.GONE);
+    }
+
+    private void postShowKeyboard(final View view) {
+        view.postDelayed(() -> {
+            try {
+                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+                imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
+            } catch (Exception ignored) {
+            }
+        }, 80);
+    }
+
+    private void hideKeyboard() {
+        try {
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            View focus = getCurrentFocus();
+            if (focus != null) imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    public void onMessage(String message) {
+        if (message != null && !message.isEmpty()) Utils.toast(this, message);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (searchOpen) {
+            closeSearch();
+            return;
+        }
+        if (pdfView != null && pdfView.getSelectedText() != null
+                && !pdfView.getSelectedText().isEmpty()) {
+            pdfView.clearSelection();
+            return;
+        }
+        if (!chromeVisible) {
+            setChromeVisible(true);
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (model != null && uriString != null) {
+            RecentStore.upsert(this, uriString, documentName, currentPage);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        destroyed = true;
+        loadGeneration.incrementAndGet();
+        handler.removeCallbacks(searchRunnable);
+        if (pdfView != null) pdfView.release();
+        if (model != null) model.close();
+        loader.shutdownNow();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (pdfView != null) pdfView.postInvalidateOnAnimation();
+    }
+}

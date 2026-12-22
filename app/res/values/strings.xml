@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Читалка</string>
+    <string name="home_subtitle">Read, search and select text in PDF, DOC, DOCX, XLS, XLSX, CSV, TXT, RTF, DWG, DXF, MD and images (JPG, TIFF, BMP, SVG)</string>
+    <string name="open_pdf">Open document</string>
+    <string name="recent_title">RECENT</string>
+    <string name="recent_empty">Documents you open will appear here.</string>
+    <string name="home_hint">Open PDF, DOC, DOCX, XLS, XLSX, CSV, TXT, RTF, DWG, DXF, MD and images. Search inside a document, select text with handles, copy it, save a PDF copy or export its text.</string>
+    <string name="open_other">Open another file</string>
+
+    <string name="cd_back">Back</string>
+    <string name="cd_search">Search in document</string>
+    <string name="cd_more">More</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_prev_match">Previous match</string>
+    <string name="cd_next_match">Next match</string>
+    <string name="cd_prev_page">Previous page</string>
+    <string name="cd_next_page">Next page</string>
+    <string name="cd_remove_recent">Remove from recent</string>
+
+    <string name="loading_file">Opening document…</string>
+    <string name="loading_copy">Copying file…</string>
+    <string name="loading_text">Preparing text…</string>
+    <string name="indexing_progress">Preparing text %1$d/%2$d</string>
+    <string name="indexing_short">Preparing text…</string>
+    <string name="error_open">Could not open the document</string>
+    <string name="error_no_access">The file is no longer accessible. Open it again.</string>
+    <string name="error_corrupt">The file is damaged or could not be read.</string>
+    <string name="error_unsupported">This file format is not supported.</string>
+    <string name="archive_empty">The archive is empty.</string>
+    <string name="error_archive">Could not read the archive.</string>
+    <string name="error_unsupported_title">Unsupported format</string>
+    <string name="error_unsupported_file">The file "%1$s" (%2$s) is not supported.</string>
+    <string name="error_convert">Could not read the document.</string>
+    <string name="doc_no_text">The document contains no text or supported images.</string>
+    <string name="error_render">Could not render this page.</string>
+    <string name="error_unknown">Unknown error</string>
+    <string name="empty_document">The document has no pages.</string>
+
+    <string name="search_hint">Search in document</string>
+    <string name="search_none">No matches</string>
+    <string name="search_no_text">The document has no text layer</string>
+    <string name="search_index_failed">Could not extract text from this document</string>
+    <string name="match_count">%1$d/%2$d</string>
+    <string name="page_of">%1$d / %2$d</string>
+    <string name="page_of_desc">Page %1$d of %2$d</string>
+    <string name="page_compact">%1$d / %2$d</string>
+    <string name="page_short">Page %1$d</string>
+    <string name="pages_count">%1$d pages</string>
+    <string name="subtitle_pdf">PDF · %1$d pages</string>
+    <string name="subtitle_pages">%1$s · %2$d pages</string>
+    <string name="unknown_pages">PDF</string>
+
+    <string name="copy">Copy</string>
+    <string name="select_all">Select all</string>
+    <string name="share">Share</string>
+    <string name="copied">Copied</string>
+    <string name="nothing_selected">Nothing is selected</string>
+    <string name="selection_action">Selected text</string>
+
+    <string name="save_copy">Save file as…</string>
+    <string name="save_to_downloads">Save to Downloads</string>
+    <string name="saved_to_downloads">Saved to Downloads/%1$s</string>
+    <string name="export_text">Export text</string>
+    <string name="print">Print</string>
+    <string name="open_with">Open with…</string>
+    <string name="info">Properties</string>
+
+    <string name="save_success">Saved</string>
+    <string name="save_failed">Could not save the file</string>
+    <string name="export_success">Text exported</string>
+    <string name="export_failed">Could not export the text</string>
+    <string name="export_no_text">No text to export</string>
+    <string name="share_chooser">Share PDF</string>
+    <string name="open_with_chooser">Open with</string>
+    <string name="print_job">Print PDF</string>
+    <string name="print_failed">Could not print the document</string>
+
+    <string name="password_title">Protected PDF</string>
+    <string name="password_message">Enter the document password.</string>
+    <string name="password_hint">Password</string>
+    <string name="password_wrong">Wrong password. Try again.</string>
+    <string name="password_required">This file is password protected</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="sheet_title">Sheet</string>
+    <string name="prev_sheet">Previous sheet</string>
+    <string name="next_sheet">Next sheet</string>
+    <string name="details_title">Properties</string>
+    <string name="details_message">Name: %1$s\nType: %2$s\nPages: %3$d\nSize: %4$s\nProtection: %5$s\nText layer: %6$s</string>
+    <string name="details_encrypted">password protected</string>
+    <string name="details_not_encrypted">none</string>
+    <string name="details_text_yes">available</string>
+    <string name="details_text_no">not available</string>
+    <string name="details_text_processing">being prepared</string>
+
+    <string name="go_to_page">Go to page</string>
+    <string name="go_to_page_hint">Page number (1–%1$d)</string>
+    <string name="go">Go</string>
+    <string name="page_number_invalid">Invalid page number</string>
+    <string name="remove_recent">Remove “%1$s” from recent?</string>
+    <string name="remove">Remove</string>
+    <string name="cancel_short">Cancel</string>
+
+    <string name="no_text_layer">This page has no selectable text</string>
+    <string name="text_loading">Extracting text…</string>
+    <string name="fit_width">Fit width</string>
+    <string name="zoom_reset">Reset zoom</string>
+</resources>

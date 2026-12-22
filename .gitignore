@@ -1,0 +1,7 @@
+# Build outputs
+/build/
+*.apk
+*.apk.idsig
+
+# Signing key (never commit)
+/keystore.jks

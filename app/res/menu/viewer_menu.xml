@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/action_save_copy" android:title="@string/save_copy" />
+    <item android:id="@+id/action_save_downloads" android:title="@string/save_to_downloads" />
+    <item android:id="@+id/action_export_text" android:title="@string/export_text" />
+    <item android:id="@+id/action_share" android:title="@string/share" />
+    <item android:id="@+id/action_print" android:title="@string/print" />
+    <item android:id="@+id/action_open_with" android:title="@string/open_with" />
+    <item android:id="@+id/action_info" android:title="@string/info" />
+</menu>

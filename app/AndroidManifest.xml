@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.opencode.pdfreader"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
+
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:extractNativeLibs="true"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="application/msword" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+                <data android:mimeType="application/vnd.ms-word.document.macroEnabled.12" />
+                <data android:mimeType="application/rtf" />
+                <data android:mimeType="text/rtf" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/vnd.ms-excel" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
+                <data android:mimeType="application/vnd.ms-excel.sheet.macroEnabled.12" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="image/jpeg" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/tiff" />
+                <data android:mimeType="image/bmp" />
+                <data android:mimeType="image/x-bmp" />
+                <data android:mimeType="image/svg+xml" />
+                <data android:mimeType="application/acad" />
+                <data android:mimeType="image/vnd.dwg" />
+                <data android:mimeType="application/dxf" />
+                <data android:mimeType="image/vnd.djvu" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x-rar-compressed" />
+                <data android:mimeType="application/vnd.rar" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:pathPattern=".*\\.pdf" />
+                <data android:scheme="file" android:pathPattern=".*\\.pdf" />
+                <data android:scheme="content" android:pathPattern=".*\\.PDF" />
+                <data android:scheme="file" android:pathPattern=".*\\.PDF" />
+                <data android:scheme="content" android:pathPattern=".*\\.doc" />
+                <data android:scheme="file" android:pathPattern=".*\\.doc" />
+                <data android:scheme="content" android:pathPattern=".*\\.DOC" />
+                <data android:scheme="file" android:pathPattern=".*\\.DOC" />
+                <data android:scheme="content" android:pathPattern=".*\\.docx" />
+                <data android:scheme="file" android:pathPattern=".*\\.docx" />
+                <data android:scheme="content" android:pathPattern=".*\\.DOCX" />
+                <data android:scheme="file" android:pathPattern=".*\\.DOCX" />
+                <data android:scheme="content" android:pathPattern=".*\\.rtf" />
+                <data android:scheme="file" android:pathPattern=".*\\.rtf" />
+                <data android:scheme="content" android:pathPattern=".*\\.RTF" />
+                <data android:scheme="file" android:pathPattern=".*\\.RTF" />
+                <data android:scheme="content" android:pathPattern=".*\\.txt" />
+                <data android:scheme="file" android:pathPattern=".*\\.txt" />
+                <data android:scheme="content" android:pathPattern=".*\\.TXT" />
+                <data android:scheme="file" android:pathPattern=".*\\.TXT" />
+                <data android:scheme="content" android:pathPattern=".*\\.xls" />
+                <data android:scheme="file" android:pathPattern=".*\\.xls" />
+                <data android:scheme="content" android:pathPattern=".*\\.XLS" />
+                <data android:scheme="file" android:pathPattern=".*\\.XLS" />
+                <data android:scheme="content" android:pathPattern=".*\\.xlsx" />
+                <data android:scheme="file" android:pathPattern=".*\\.xlsx" />
+                <data android:scheme="content" android:pathPattern=".*\\.XLSX" />
+                <data android:scheme="file" android:pathPattern=".*\\.XLSX" />
+                <data android:scheme="content" android:pathPattern=".*\\.csv" />
+                <data android:scheme="file" android:pathPattern=".*\\.csv" />
+                <data android:scheme="content" android:pathPattern=".*\\.CSV" />
+                <data android:scheme="file" android:pathPattern=".*\\.CSV" />
+                <data android:scheme="content" android:pathPattern=".*\\.jpg" />
+                <data android:scheme="file" android:pathPattern=".*\\.jpg" />
+                <data android:scheme="content" android:pathPattern=".*\\.JPG" />
+                <data android:scheme="file" android:pathPattern=".*\\.JPG" />
+                <data android:scheme="content" android:pathPattern=".*\\.jpeg" />
+                <data android:scheme="file" android:pathPattern=".*\\.jpeg" />
+                <data android:scheme="content" android:pathPattern=".*\\.JPEG" />
+                <data android:scheme="file" android:pathPattern=".*\\.JPEG" />
+                <data android:scheme="content" android:pathPattern=".*\\.png" />
+                <data android:scheme="file" android:pathPattern=".*\\.png" />
+                <data android:scheme="content" android:pathPattern=".*\\.PNG" />
+                <data android:scheme="file" android:pathPattern=".*\\.PNG" />
+                <data android:scheme="content" android:pathPattern=".*\\.tif" />
+                <data android:scheme="file" android:pathPattern=".*\\.tif" />
+                <data android:scheme="content" android:pathPattern=".*\\.TIF" />
+                <data android:scheme="file" android:pathPattern=".*\\.TIF" />
+                <data android:scheme="content" android:pathPattern=".*\\.tiff" />
+                <data android:scheme="file" android:pathPattern=".*\\.tiff" />
+                <data android:scheme="content" android:pathPattern=".*\\.TIFF" />
+                <data android:scheme="file" android:pathPattern=".*\\.TIFF" />
+                <data android:scheme="content" android:pathPattern=".*\\.bmp" />
+                <data android:scheme="file" android:pathPattern=".*\\.bmp" />
+                <data android:scheme="content" android:pathPattern=".*\\.BMP" />
+                <data android:scheme="file" android:pathPattern=".*\\.BMP" />
+                <data android:scheme="content" android:pathPattern=".*\\.svg" />
+                <data android:scheme="file" android:pathPattern=".*\\.svg" />
+                <data android:scheme="content" android:pathPattern=".*\\.SVG" />
+                <data android:scheme="file" android:pathPattern=".*\\.SVG" />
+                <data android:scheme="content" android:pathPattern=".*\\.dwg" />
+                <data android:scheme="file" android:pathPattern=".*\\.dwg" />
+                <data android:scheme="content" android:pathPattern=".*\\.DWG" />
+                <data android:scheme="file" android:pathPattern=".*\\.DWG" />
+                <data android:scheme="content" android:pathPattern=".*\\.dwt" />
+                <data android:scheme="file" android:pathPattern=".*\\.dwt" />
+                <data android:scheme="content" android:pathPattern=".*\\.DWT" />
+                <data android:scheme="file" android:pathPattern=".*\\.DWT" />
+                <data android:scheme="content" android:pathPattern=".*\\.dxf" />
+                <data android:scheme="file" android:pathPattern=".*\\.dxf" />
+                <data android:scheme="content" android:pathPattern=".*\\.DXF" />
+                <data android:scheme="file" android:pathPattern=".*\\.DXF" />
+                <data android:scheme="content" android:pathPattern=".*\\.djvu" />
+                <data android:scheme="file" android:pathPattern=".*\\.djvu" />
+                <data android:scheme="content" android:pathPattern=".*\\.DJVU" />
+                <data android:scheme="file" android:pathPattern=".*\\.DJVU" />
+                <data android:scheme="content" android:pathPattern=".*\\.djv" />
+                <data android:scheme="file" android:pathPattern=".*\\.djv" />
+                <data android:scheme="content" android:pathPattern=".*\\.DJV" />
+                <data android:scheme="file" android:pathPattern=".*\\.DJV" />
+                <data android:scheme="content" android:pathPattern=".*\\.md" />
+                <data android:scheme="file" android:pathPattern=".*\\.md" />
+                <data android:scheme="content" android:pathPattern=".*\\.MD" />
+                <data android:scheme="file" android:pathPattern=".*\\.MD" />
+                <data android:scheme="content" android:pathPattern=".*\\.markdown" />
+                <data android:scheme="file" android:pathPattern=".*\\.markdown" />
+                <data android:scheme="content" android:pathPattern=".*\\.MARKDOWN" />
+                <data android:scheme="file" android:pathPattern=".*\\.MARKDOWN" />
+                <data android:scheme="content" android:pathPattern=".*\\.zip" />
+                <data android:scheme="file" android:pathPattern=".*\\.zip" />
+                <data android:scheme="content" android:pathPattern=".*\\.ZIP" />
+                <data android:scheme="file" android:pathPattern=".*\\.ZIP" />
+                <data android:scheme="content" android:pathPattern=".*\\.rar" />
+                <data android:scheme="file" android:pathPattern=".*\\.rar" />
+                <data android:scheme="content" android:pathPattern=".*\\.RAR" />
+                <data android:scheme="file" android:pathPattern=".*\\.RAR" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".ViewerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:documentLaunchMode="intoExisting"
+            android:exported="false"
+            android:launchMode="standard" />
+
+        <activity
+            android:name=".ArchiveActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:documentLaunchMode="intoExisting"
+            android:exported="false"
+            android:launchMode="standard" />
+
+        <provider
+            android:name=".SharedFileProvider"
+            android:authorities="com.opencode.pdfreader.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>
