@@ -3,7 +3,7 @@
 Мультиформатный просмотрщик файлов для Android (minSdk 26, targetSdk 33).
 
 Открывает и конвертирует в PDF для просмотра: PDF, DOC, DOCX, TXT, RTF,
-XLS, XLSX, CSV, JPG, PNG, TIFF/TIF (в т.ч. CCITT), BMP, SVG, DWG/DWT, DXF,
+XLS, XLSX, CSV, PPT, PPTX (включая PPTM/PPSX), JPG, PNG, TIFF/TIF (в т.ч. CCITT), BMP, SVG, DWG/DWT, DXF,
 DJVU/DJV, MD, а также показывает содержимое ZIP- и RAR-архивов.
 
 ## Сборка

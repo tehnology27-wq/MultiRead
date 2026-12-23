@@ -200,6 +200,13 @@ public final class Utils {
             "application/vnd.ms-excel",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "application/vnd.ms-excel.sheet.macroEnabled.12",
+            "application/vnd.ms-powerpoint",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
+            "application/vnd.openxmlformats-officedocument.presentationml.slideshow",
+            "application/vnd.ms-powerpoint.slideshow.macroEnabled.12",
+            "application/vnd.openxmlformats-officedocument.presentationml.template",
+            "application/vnd.ms-powerpoint.template.macroEnabled.12",
             "text/csv",
             "image/jpeg",
             "image/png",
@@ -239,6 +246,22 @@ public final class Utils {
                 return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
             case "xlsm":
                 return "application/vnd.ms-excel.sheet.macroEnabled.12";
+            case "ppt":
+            case "pps":
+            case "pot":
+                return "application/vnd.ms-powerpoint";
+            case "pptx":
+                return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+            case "pptm":
+                return "application/vnd.ms-powerpoint.presentation.macroEnabled.12";
+            case "ppsx":
+                return "application/vnd.openxmlformats-officedocument.presentationml.slideshow";
+            case "ppsm":
+                return "application/vnd.ms-powerpoint.slideshow.macroEnabled.12";
+            case "potx":
+                return "application/vnd.openxmlformats-officedocument.presentationml.template";
+            case "potm":
+                return "application/vnd.ms-powerpoint.template.macroEnabled.12";
             case "csv":
             case "tsv":
                 return "text/csv";
@@ -310,6 +333,15 @@ public final class Utils {
                 case "djv":
                 case "md":
                 case "markdown":
+                case "ppt":
+                case "pps":
+                case "pot":
+                case "pptx":
+                case "pptm":
+                case "ppsx":
+                case "ppsm":
+                case "potx":
+                case "potm":
                     safe = safe.substring(0, dot);
                     break;
                 default:

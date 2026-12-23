@@ -41,6 +41,13 @@
                 <data android:mimeType="application/vnd.ms-excel" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" />
                 <data android:mimeType="application/vnd.ms-excel.sheet.macroEnabled.12" />
+                <data android:mimeType="application/vnd.ms-powerpoint" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.presentation" />
+                <data android:mimeType="application/vnd.ms-powerpoint.presentation.macroEnabled.12" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.slideshow" />
+                <data android:mimeType="application/vnd.ms-powerpoint.slideshow.macroEnabled.12" />
+                <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.template" />
+                <data android:mimeType="application/vnd.ms-powerpoint.template.macroEnabled.12" />
                 <data android:mimeType="text/csv" />
                 <data android:mimeType="image/jpeg" />
                 <data android:mimeType="image/png" />
@@ -158,6 +165,30 @@
                 <data android:scheme="file" android:pathPattern=".*\\.rar" />
                 <data android:scheme="content" android:pathPattern=".*\\.RAR" />
                 <data android:scheme="file" android:pathPattern=".*\\.RAR" />
+                <data android:scheme="content" android:pathPattern=".*\\.ppt" />
+                <data android:scheme="file" android:pathPattern=".*\\.ppt" />
+                <data android:scheme="content" android:pathPattern=".*\\.PPT" />
+                <data android:scheme="file" android:pathPattern=".*\\.PPT" />
+                <data android:scheme="content" android:pathPattern=".*\\.pps" />
+                <data android:scheme="file" android:pathPattern=".*\\.pps" />
+                <data android:scheme="content" android:pathPattern=".*\\.PPS" />
+                <data android:scheme="file" android:pathPattern=".*\\.PPS" />
+                <data android:scheme="content" android:pathPattern=".*\\.pptx" />
+                <data android:scheme="file" android:pathPattern=".*\\.pptx" />
+                <data android:scheme="content" android:pathPattern=".*\\.PPTX" />
+                <data android:scheme="file" android:pathPattern=".*\\.PPTX" />
+                <data android:scheme="content" android:pathPattern=".*\\.pptm" />
+                <data android:scheme="file" android:pathPattern=".*\\.pptm" />
+                <data android:scheme="content" android:pathPattern=".*\\.PPTM" />
+                <data android:scheme="file" android:pathPattern=".*\\.PPTM" />
+                <data android:scheme="content" android:pathPattern=".*\\.ppsx" />
+                <data android:scheme="file" android:pathPattern=".*\\.ppsx" />
+                <data android:scheme="content" android:pathPattern=".*\\.PPSX" />
+                <data android:scheme="file" android:pathPattern=".*\\.PPSX" />
+                <data android:scheme="content" android:pathPattern=".*\\.potx" />
+                <data android:scheme="file" android:pathPattern=".*\\.potx" />
+                <data android:scheme="content" android:pathPattern=".*\\.POTX" />
+                <data android:scheme="file" android:pathPattern=".*\\.POTX" />
             </intent-filter>
         </activity>
 

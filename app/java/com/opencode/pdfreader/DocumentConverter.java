@@ -18,7 +18,7 @@ import java.util.Locale;
  */
 final class DocumentConverter {
     enum Format {
-        PDF, DOC, DOCX, TXT, RTF, XLS, XLSX, CSV, JPG, PNG, TIFF, BMP, SVG, DWG, DXF, DJVU, MD, UNKNOWN
+        PDF, DOC, DOCX, TXT, RTF, XLS, XLSX, CSV, JPG, PNG, TIFF, BMP, SVG, DWG, DXF, DJVU, MD, PPT, PPTX, UNKNOWN
     }
 
     static final class UnsupportedFormatException extends IOException {
@@ -73,6 +73,7 @@ final class DocumentConverter {
         if (head.length >= 2 && head[0] == 'P' && head[1] == 'K') {
             if (DocxParser.isDocx(file)) return Format.DOCX;
             if (XlsxParser.isXlsx(file)) return Format.XLSX;
+            if (PptxParser.isPptx(file)) return Format.PPTX;
             return Format.UNKNOWN;
         }
         if (head.length >= 5 && head[0] == '{' && head[1] == '\\'
@@ -83,7 +84,9 @@ final class DocumentConverter {
         }
         if (head.length >= 8 && (head[0] & 0xFF) == 0xD0 && (head[1] & 0xFF) == 0xCF
                 && (head[2] & 0xFF) == 0x11 && (head[3] & 0xFF) == 0xE0) {
-            return isOleWorkbook(file) ? Format.XLS : Format.DOC;
+            if (isOleWorkbook(file)) return Format.XLS;
+            if (PptParser.hasPowerPointStream(file)) return Format.PPT;
+            return Format.DOC;
         }
         if (head.length >= 12 && head[0] == 'A' && head[1] == 'T' && head[2] == '&'
                 && head[3] == 'T' && head[8] == 'D' && head[9] == 'J'
@@ -124,6 +127,14 @@ final class DocumentConverter {
         if ("dxf".equals(extension)) return Format.DXF;
         if ("djvu".equals(extension) || "djv".equals(extension)) return Format.DJVU;
         if ("md".equals(extension) || "markdown".equals(extension)) return Format.MD;
+        if ("ppt".equals(extension) || "pps".equals(extension) || "pot".equals(extension)) {
+            return Format.PPT;
+        }
+        if ("pptx".equals(extension) || "pptm".equals(extension)
+                || "ppsx".equals(extension) || "ppsm".equals(extension)
+                || "potx".equals(extension) || "potm".equals(extension)) {
+            return Format.PPTX;
+        }
         return Format.UNKNOWN;
     }
 
@@ -223,6 +234,12 @@ final class DocumentConverter {
                     break;
                 case MD:
                     content = MdParser.parse(source);
+                    break;
+                case PPTX:
+                    content = PptxParser.parse(source);
+                    break;
+                case PPT:
+                    content = PptParser.parse(source);
                     break;
                 case PDF:
                     throw new UnsupportedFormatException("Already a PDF");
@@ -549,6 +566,17 @@ final class DocumentConverter {
             case "md":
             case "markdown":
                 return "MD";
+            case "ppt":
+            case "pps":
+            case "pot":
+                return "PPT";
+            case "pptx":
+            case "pptm":
+            case "ppsx":
+            case "ppsm":
+            case "potx":
+            case "potm":
+                return "PPTX";
             default:
                 return "PDF";
         }
@@ -584,6 +612,15 @@ final class DocumentConverter {
             case "markdown":
             case "zip":
             case "rar":
+            case "ppt":
+            case "pps":
+            case "pot":
+            case "pptx":
+            case "pptm":
+            case "ppsx":
+            case "ppsm":
+            case "potx":
+            case "potm":
                 return true;
             default:
                 return false;
@@ -624,6 +661,10 @@ final class DocumentConverter {
                 return "DJVU";
             case MD:
                 return "MD";
+            case PPT:
+                return "PPT";
+            case PPTX:
+                return "PPTX";
             case PDF:
                 return "PDF";
             default:
