@@ -740,7 +740,10 @@ final class DocPdfWriter {
         // Wide schemes are far more legible on a landscape page than
         // squeezed into portrait width: switch orientation for them.
         boolean switchedToLandscape = false;
-        if (!landscape && height > 0 && width / height > 1.25f) {
+        // Only large wide pictures (schematics, screenshots) switch the page
+        // to landscape; small inline icons/buttons must not rotate the page.
+        if (!landscape && width >= 180f && height >= 80f && height > 0
+                && width / height > 1.25f) {
             landscape = true;
             switchedToLandscape = true;
             if (atPageTop && curPage != null) {

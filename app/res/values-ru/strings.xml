@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Читалка</string>
-    <string name="home_subtitle">Чтение и поиск в PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, CSV, TXT, RTF, DWG, DXF, MD и изображениях (JPG, TIFF, BMP, SVG)</string>
+    <string name="home_subtitle">Чтение и поиск в PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, CHM, CSV, TXT, RTF, DWG, DXF, MD и изображениях (JPG, TIFF, BMP, SVG)</string>
     <string name="open_pdf">Открыть документ</string>
     <string name="recent_title">НЕДАВНИЕ</string>
     <string name="recent_empty">Здесь появятся документы, которые вы открывали.</string>
-    <string name="home_hint">Открывайте PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, CSV, TXT, RTF, DWG, DXF, MD и изображения. Ищите текст, выделяйте его маркерами, копируйте, сохраняйте копию в PDF или экспортируйте текст.</string>
+    <string name="home_hint">Открывайте PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, CHM, CSV, TXT, RTF, DWG, DXF, MD и изображения. Ищите текст, выделяйте его маркерами, копируйте, сохраняйте копию в PDF или экспортируйте текст.</string>
     <string name="open_other">Открыть другой файл</string>
 
     <string name="cd_back">Назад</string>

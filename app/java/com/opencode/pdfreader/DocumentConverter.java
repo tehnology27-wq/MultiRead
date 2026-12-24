@@ -18,7 +18,7 @@ import java.util.Locale;
  */
 final class DocumentConverter {
     enum Format {
-        PDF, DOC, DOCX, TXT, RTF, XLS, XLSX, CSV, JPG, PNG, TIFF, BMP, SVG, DWG, DXF, DJVU, MD, PPT, PPTX, UNKNOWN
+        PDF, DOC, DOCX, TXT, RTF, XLS, XLSX, CSV, JPG, PNG, TIFF, BMP, SVG, DWG, DXF, DJVU, MD, PPT, PPTX, CHM, UNKNOWN
     }
 
     static final class UnsupportedFormatException extends IOException {
@@ -69,6 +69,10 @@ final class DocumentConverter {
         if (head.length >= 4 && head[0] == '%' && head[1] == 'P' && head[2] == 'D'
                 && head[3] == 'F') {
             return Format.PDF;
+        }
+        if (head.length >= 4 && head[0] == 'I' && head[1] == 'T' && head[2] == 'S'
+                && head[3] == 'F') {
+            return Format.CHM;
         }
         if (head.length >= 2 && head[0] == 'P' && head[1] == 'K') {
             if (DocxParser.isDocx(file)) return Format.DOCX;
@@ -127,6 +131,7 @@ final class DocumentConverter {
         if ("dxf".equals(extension)) return Format.DXF;
         if ("djvu".equals(extension) || "djv".equals(extension)) return Format.DJVU;
         if ("md".equals(extension) || "markdown".equals(extension)) return Format.MD;
+        if ("chm".equals(extension)) return Format.CHM;
         if ("ppt".equals(extension) || "pps".equals(extension) || "pot".equals(extension)) {
             return Format.PPT;
         }
@@ -240,6 +245,9 @@ final class DocumentConverter {
                     break;
                 case PPT:
                     content = PptParser.parse(source);
+                    break;
+                case CHM:
+                    content = ChmParser.parse(source, progress);
                     break;
                 case PDF:
                     throw new UnsupportedFormatException("Already a PDF");
@@ -577,6 +585,8 @@ final class DocumentConverter {
             case "potx":
             case "potm":
                 return "PPTX";
+            case "chm":
+                return "CHM";
             default:
                 return "PDF";
         }
@@ -621,6 +631,7 @@ final class DocumentConverter {
             case "ppsm":
             case "potx":
             case "potm":
+            case "chm":
                 return true;
             default:
                 return false;
@@ -665,6 +676,8 @@ final class DocumentConverter {
                 return "PPT";
             case PPTX:
                 return "PPTX";
+            case CHM:
+                return "CHM";
             case PDF:
                 return "PDF";
             default:

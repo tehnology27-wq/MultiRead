@@ -48,6 +48,8 @@
                 <data android:mimeType="application/vnd.ms-powerpoint.slideshow.macroEnabled.12" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.presentationml.template" />
                 <data android:mimeType="application/vnd.ms-powerpoint.template.macroEnabled.12" />
+                <data android:mimeType="application/vnd.ms-htmlhelp" />
+                <data android:mimeType="application/x-chm" />
                 <data android:mimeType="text/csv" />
                 <data android:mimeType="image/jpeg" />
                 <data android:mimeType="image/png" />
@@ -189,6 +191,10 @@
                 <data android:scheme="file" android:pathPattern=".*\\.potx" />
                 <data android:scheme="content" android:pathPattern=".*\\.POTX" />
                 <data android:scheme="file" android:pathPattern=".*\\.POTX" />
+                <data android:scheme="file" android:pathPattern=".*\\.chm" />
+                <data android:scheme="content" android:pathPattern=".*\\.chm" />
+                <data android:scheme="file" android:pathPattern=".*\\.CHM" />
+                <data android:scheme="content" android:pathPattern=".*\\.CHM" />
             </intent-filter>
         </activity>
 

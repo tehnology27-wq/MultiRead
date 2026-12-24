@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Читалка</string>
-    <string name="home_subtitle">Read, search and select text in PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, CSV, TXT, RTF, DWG, DXF, MD and images (JPG, TIFF, BMP, SVG)</string>
+    <string name="home_subtitle">Read, search and select text in PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, CHM, CSV, TXT, RTF, DWG, DXF, MD and images (JPG, TIFF, BMP, SVG)</string>
     <string name="open_pdf">Open document</string>
     <string name="recent_title">RECENT</string>
     <string name="recent_empty">Documents you open will appear here.</string>
-    <string name="home_hint">Open PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, CSV, TXT, RTF, DWG, DXF, MD and images. Search inside a document, select text with handles, copy it, save a PDF copy or export its text.</string>
+    <string name="home_hint">Open PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, CHM, CSV, TXT, RTF, DWG, DXF, MD and images. Search inside a document, select text with handles, copy it, save a PDF copy or export its text.</string>
     <string name="open_other">Open another file</string>
 
     <string name="cd_back">Back</string>

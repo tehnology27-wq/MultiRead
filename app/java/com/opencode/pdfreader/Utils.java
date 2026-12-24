@@ -226,7 +226,9 @@ public final class Utils {
             "application/zip",
             "application/x-zip-compressed",
             "application/x-rar-compressed",
-            "application/vnd.rar"
+            "application/vnd.rar",
+            "application/vnd.ms-htmlhelp",
+            "application/x-chm"
     };
 
     /** MIME type for a supported document name (by extension). */
@@ -291,6 +293,8 @@ public final class Utils {
             case "md":
             case "markdown":
                 return "text/markdown";
+            case "chm":
+                return "application/vnd.ms-htmlhelp";
             default:
                 return "application/pdf";
         }
@@ -342,6 +346,7 @@ public final class Utils {
                 case "ppsm":
                 case "potx":
                 case "potm":
+                case "chm":
                     safe = safe.substring(0, dot);
                     break;
                 default:
