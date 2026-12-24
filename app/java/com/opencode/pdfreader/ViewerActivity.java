@@ -839,8 +839,11 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
     private void openPicker() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
+        // Do not pass EXTRA_MIME_TYPES: some devices/providers report
+        // .chm/.dwg/.html files with unexpected MIME types and grey them
+        // out in DocumentsUI. Unsupported extensions are rejected right
+        // after selection by Utils.isUnsupportedByName().
         intent.setType("*/*");
-        intent.putExtra(Intent.EXTRA_MIME_TYPES, Utils.OPEN_MIME_TYPES);
         try {
             startActivityForResult(intent, REQ_OPEN_OTHER);
         } catch (Exception e) {
