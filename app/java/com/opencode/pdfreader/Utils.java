@@ -83,6 +83,62 @@ public final class Utils {
         return -1;
     }
 
+    /**
+     * Best-effort raw filesystem path for a SAF document URI. Needed for
+     * standalone HTML files so relative pictures next to the page can be
+     * loaded; returns null when the provider path is not directly readable.
+     */
+    public static File resolveDirectFile(Context context, Uri uri) {
+        if (uri == null) return null;
+        try {
+            String scheme = uri.getScheme();
+            if ("file".equals(scheme)) {
+                String path = uri.getPath();
+                if (path == null) return null;
+                File f = new File(path);
+                return f.isFile() && f.canRead() ? f : null;
+            }
+            if (!"content".equals(scheme)) return null;
+            String authority = uri.getAuthority();
+            if (authority == null) return null;
+            String path = null;
+            if ("com.android.externalstorage.documents".equals(authority)
+                    || "com.android.providers.media.documents".equals(authority)) {
+                String docId = android.provider.DocumentsContract.getDocumentId(uri);
+                if (docId != null) {
+                    int colon = docId.indexOf(':');
+                    if (colon > 0) {
+                        String vol = docId.substring(0, colon);
+                        String rel = docId.substring(colon + 1);
+                        if (!rel.isEmpty()) {
+                            String root;
+                            if ("primary".equalsIgnoreCase(vol)) {
+                                root = android.os.Environment.getExternalStorageDirectory()
+                                        .getAbsolutePath();
+                            } else if ("com.android.providers.media.documents".equals(authority)) {
+                                // MediaStore document ids are numeric or "images:..." style.
+                                root = null;
+                            } else {
+                                root = "/storage/" + vol;
+                            }
+                            if (root != null) path = root + "/" + rel;
+                        }
+                    }
+                }
+            } else if ("com.android.providers.downloads.documents".equals(authority)) {
+                String docId = android.provider.DocumentsContract.getDocumentId(uri);
+                if (docId != null && docId.startsWith("raw:")) {
+                    path = docId.substring(4);
+                }
+            }
+            if (path == null) return null;
+            File f = new File(path);
+            return f.isFile() && f.canRead() ? f : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     public static void copyUriToFile(Context context, Uri uri, File destination) throws IOException {
         InputStream in;
         String scheme = uri.getScheme();
@@ -228,7 +284,9 @@ public final class Utils {
             "application/x-rar-compressed",
             "application/vnd.rar",
             "application/vnd.ms-htmlhelp",
-            "application/x-chm"
+            "application/x-chm",
+            "text/html",
+            "application/xhtml+xml"
     };
 
     /** MIME type for a supported document name (by extension). */
@@ -295,6 +353,13 @@ public final class Utils {
                 return "text/markdown";
             case "chm":
                 return "application/vnd.ms-htmlhelp";
+            case "html":
+            case "htm":
+            case "shtml":
+                return "text/html";
+            case "xhtml":
+            case "xht":
+                return "application/xhtml+xml";
             default:
                 return "application/pdf";
         }
@@ -347,6 +412,11 @@ public final class Utils {
                 case "potx":
                 case "potm":
                 case "chm":
+                case "html":
+                case "htm":
+                case "xhtml":
+                case "xht":
+                case "shtml":
                     safe = safe.substring(0, dot);
                     break;
                 default:

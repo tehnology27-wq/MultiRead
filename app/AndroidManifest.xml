@@ -50,6 +50,8 @@
                 <data android:mimeType="application/vnd.ms-powerpoint.template.macroEnabled.12" />
                 <data android:mimeType="application/vnd.ms-htmlhelp" />
                 <data android:mimeType="application/x-chm" />
+                <data android:mimeType="text/html" />
+                <data android:mimeType="application/xhtml+xml" />
                 <data android:mimeType="text/csv" />
                 <data android:mimeType="image/jpeg" />
                 <data android:mimeType="image/png" />
@@ -195,6 +197,26 @@
                 <data android:scheme="content" android:pathPattern=".*\\.chm" />
                 <data android:scheme="file" android:pathPattern=".*\\.CHM" />
                 <data android:scheme="content" android:pathPattern=".*\\.CHM" />
+                <data android:scheme="content" android:pathPattern=".*\\.html" />
+                <data android:scheme="content" android:pathPattern=".*\\.HTML" />
+                <data android:scheme="file" android:pathPattern=".*\\.html" />
+                <data android:scheme="file" android:pathPattern=".*\\.HTML" />
+                <data android:scheme="content" android:pathPattern=".*\\.htm" />
+                <data android:scheme="content" android:pathPattern=".*\\.HTM" />
+                <data android:scheme="file" android:pathPattern=".*\\.htm" />
+                <data android:scheme="file" android:pathPattern=".*\\.HTM" />
+                <data android:scheme="content" android:pathPattern=".*\\.xhtml" />
+                <data android:scheme="content" android:pathPattern=".*\\.XHTML" />
+                <data android:scheme="file" android:pathPattern=".*\\.xhtml" />
+                <data android:scheme="file" android:pathPattern=".*\\.XHTML" />
+                <data android:scheme="content" android:pathPattern=".*\\.xht" />
+                <data android:scheme="content" android:pathPattern=".*\\.XHT" />
+                <data android:scheme="file" android:pathPattern=".*\\.xht" />
+                <data android:scheme="file" android:pathPattern=".*\\.XHT" />
+                <data android:scheme="content" android:pathPattern=".*\\.shtml" />
+                <data android:scheme="content" android:pathPattern=".*\\.SHTML" />
+                <data android:scheme="file" android:pathPattern=".*\\.shtml" />
+                <data android:scheme="file" android:pathPattern=".*\\.SHTML" />
             </intent-filter>
         </activity>
 

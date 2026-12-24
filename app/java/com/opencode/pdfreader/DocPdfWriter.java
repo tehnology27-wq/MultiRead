@@ -742,7 +742,7 @@ final class DocPdfWriter {
         boolean switchedToLandscape = false;
         // Only large wide pictures (schematics, screenshots) switch the page
         // to landscape; small inline icons/buttons must not rotate the page.
-        if (!landscape && width >= 180f && height >= 80f && height > 0
+        if (!landscape && width >= 320f && height >= 100f && height > 0
                 && width / height > 1.25f) {
             landscape = true;
             switchedToLandscape = true;

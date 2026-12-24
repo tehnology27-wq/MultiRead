@@ -1253,6 +1253,9 @@ final class HtmlToDoc {
         private void addImage(Node node, TextStyle style) {
             String src = attr(node, "src");
             if (src == null || src.trim().isEmpty()) src = attr(node, "data");
+            if (src == null || src.trim().isEmpty()) src = attr(node, "data-src");
+            if (src == null || src.trim().isEmpty()) src = attr(node, "data-original");
+            if (src == null || src.trim().isEmpty()) src = attr(node, "data-lazy-src");
             Bitmap bmp = src == null ? null : images.load(src);
             if (bmp == null) {
                 String alt = attr(node, "alt");
@@ -1342,7 +1345,7 @@ final class HtmlToDoc {
             boolean firstHeader = false;
             int rowCount = 0;
             for (Node tr : rows) {
-                if (rowCount++ >= 4000) break;
+                if (rowCount++ >= 20000) break;
                 List<Node> cells = new ArrayList<>();
                 collectCells(tr, cells);
                 if (cells.isEmpty()) continue;

@@ -18,7 +18,7 @@ import java.util.Locale;
  */
 final class DocumentConverter {
     enum Format {
-        PDF, DOC, DOCX, TXT, RTF, XLS, XLSX, CSV, JPG, PNG, TIFF, BMP, SVG, DWG, DXF, DJVU, MD, PPT, PPTX, CHM, UNKNOWN
+        PDF, DOC, DOCX, TXT, RTF, XLS, XLSX, CSV, JPG, PNG, TIFF, BMP, SVG, DWG, DXF, DJVU, MD, PPT, PPTX, CHM, HTML, UNKNOWN
     }
 
     static final class UnsupportedFormatException extends IOException {
@@ -101,6 +101,10 @@ final class DocumentConverter {
                 && head[3] == '0') {
             return Format.DWG;
         }
+        String extension = extension(name);
+        // HTML pages may embed inline <svg> near the top, so check the
+        // extension before the loose SVG content sniffing.
+        if (isHtmlExtension(extension)) return Format.HTML;
         if (isSvgFile(file)) return Format.SVG;
         if (head.length >= 3 && (head[0] & 0xFF) == 0xFF && (head[1] & 0xFF) == 0xD8
                 && (head[2] & 0xFF) == 0xFF) {
@@ -119,7 +123,6 @@ final class DocumentConverter {
                 && head[2] == 0 && head[3] == 42))) {
             return Format.TIFF;
         }
-        String extension = extension(name);
         if ("csv".equals(extension) || "tsv".equals(extension)) return Format.CSV;
         if ("txt".equals(extension) || "text".equals(extension)) return Format.TXT;
         if ("jpg".equals(extension) || "jpeg".equals(extension)) return Format.JPG;
@@ -140,7 +143,45 @@ final class DocumentConverter {
                 || "potx".equals(extension) || "potm".equals(extension)) {
             return Format.PPTX;
         }
+        if (looksLikeHtml(file)) return Format.HTML;
         return Format.UNKNOWN;
+    }
+
+    static boolean isHtmlName(String name) {
+        return isHtmlExtension(extension(name));
+    }
+
+    private static boolean isHtmlExtension(String extension) {
+        return "html".equals(extension) || "htm".equals(extension)
+                || "xhtml".equals(extension) || "xht".equals(extension)
+                || "shtml".equals(extension);
+    }
+
+    /** Content sniffing for HTML files without a telling extension. */
+    private static boolean looksLikeHtml(File file) {
+        byte[] head = readHead(file, 2048);
+        int n = head.length;
+        int i = 0;
+        if (n >= 3 && (head[0] & 0xFF) == 0xEF && (head[1] & 0xFF) == 0xBB
+                && (head[2] & 0xFF) == 0xBF) {
+            i = 3;
+        }
+        while (i < n && (head[i] == ' ' || head[i] == '\t' || head[i] == '\r'
+                || head[i] == '\n')) {
+            i++;
+        }
+        if (i >= n) return false;
+        String text = new String(head, i, Math.min(n - i, 1024),
+                Charset.forName("ISO-8859-1")).toLowerCase(Locale.ROOT);
+        if (text.startsWith("<!doctype html") || text.startsWith("<html")
+                || text.startsWith("<head") || text.startsWith("<body")) {
+            return true;
+        }
+        if (text.startsWith("<?xml") || text.startsWith("<!--")) {
+            int lt = text.indexOf("<html");
+            return lt >= 0 && lt < 1500;
+        }
+        return false;
     }
 
     static java.util.List<SheetMark> convert(File source, String displayName, File destination,
@@ -248,6 +289,9 @@ final class DocumentConverter {
                     break;
                 case CHM:
                     content = ChmParser.parse(source, progress);
+                    break;
+                case HTML:
+                    content = HtmlFileParser.parse(source, progress);
                     break;
                 case PDF:
                     throw new UnsupportedFormatException("Already a PDF");
@@ -587,6 +631,12 @@ final class DocumentConverter {
                 return "PPTX";
             case "chm":
                 return "CHM";
+            case "html":
+            case "htm":
+            case "xhtml":
+            case "xht":
+            case "shtml":
+                return "HTML";
             default:
                 return "PDF";
         }
@@ -632,6 +682,11 @@ final class DocumentConverter {
             case "potx":
             case "potm":
             case "chm":
+            case "html":
+            case "htm":
+            case "xhtml":
+            case "xht":
+            case "shtml":
                 return true;
             default:
                 return false;
@@ -678,6 +733,8 @@ final class DocumentConverter {
                 return "PPTX";
             case CHM:
                 return "CHM";
+            case HTML:
+                return "HTML";
             case PDF:
                 return "PDF";
             default:

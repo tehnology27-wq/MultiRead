@@ -199,11 +199,19 @@ public final class PdfDocumentModel {
                 throw new FileNotFoundException("Cannot read " + path);
             }
         } else if ("content".equals(scheme) || scheme == null) {
-            File dir = new File(app.getCacheDir(), "pdf");
-            if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create cache");
-            file = new File(dir, "open-" + UUID.randomUUID().toString() + ".pdf");
-            Utils.copyUriToFile(app, uri, file);
-            owned = true;
+            // Local HTML pages may reference pictures in sibling folders;
+            // use the real file path when the provider exposes it.
+            File direct = DocumentConverter.isHtmlName(name)
+                    ? Utils.resolveDirectFile(app, uri) : null;
+            if (direct != null) {
+                file = direct;
+            } else {
+                File dir = new File(app.getCacheDir(), "pdf");
+                if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create cache");
+                file = new File(dir, "open-" + UUID.randomUUID().toString() + ".pdf");
+                Utils.copyUriToFile(app, uri, file);
+                owned = true;
+            }
         } else {
             throw new FileNotFoundException("Unsupported URI scheme: " + scheme);
         }
