@@ -672,15 +672,44 @@ public final class PdfView extends View {
         currentText.rectsForRange(match.start, match.end, rects);
         if (rects.isEmpty()) return;
         RectF r = rects.get(0);
-        RectF page = pageScreenRect(currentPage);
-        float sx = page.width() / Math.max(1f, currentText.width);
-        float sy = page.height() / Math.max(1f, currentText.height);
-        float cx = page.left + r.centerX() * sx;
-        float cy = page.top + r.centerY() * sy;
+        // Match rects are in page points; convert them to CONTENT
+        // coordinates (pageLefts/pageTops) before deriving the scroll
+        // offset. pageScreenRect() would give screen coordinates, which
+        // already have the old scroll subtracted and must not be used
+        // as the new scroll position directly.
+        float sx = pageWidths[currentPage] / Math.max(1f, currentText.width);
+        float sy = pageHeights[currentPage] / Math.max(1f, currentText.height);
+        float cx = pageLefts[currentPage] + r.centerX() * sx;
+        float cy = pageTops[currentPage] + r.centerY() * sy;
         scrollX = cx - getWidth() / 2f;
         scrollY = cy - getHeight() / 2f;
         clampScroll();
         invalidate();
+    }
+
+    /**
+     * Position at the center of the viewport as {page, charOffset}, with
+     * charOffset = -1 when the page text is not loaded yet. Used to anchor
+     * search navigation to what the user is currently looking at.
+     */
+    public int[] getViewportAnchor() {
+        if (doc == null || pageCount == 0 || getWidth() == 0 || getHeight() == 0) {
+            return null;
+        }
+        float cx = scrollX + getWidth() / 2f;
+        float cy = scrollY + getHeight() / 2f;
+        int page = pageAt(cx, cy);
+        if (page < 0) page = Math.max(0, currentPage);
+        int offset = -1;
+        if (page >= 0 && page < pageCount && currentText != null
+                && currentTextPage == page && !currentText.isEmpty()) {
+            float px = (cx - pageLefts[page]) / Math.max(1f, pageWidths[page])
+                    * currentText.width;
+            float py = (cy - pageTops[page]) / Math.max(1f, pageHeights[page])
+                    * currentText.height;
+            offset = currentText.offsetAt(px, py);
+        }
+        return new int[]{page, offset};
     }
 
     private RectF pageScreenRect(int page) {

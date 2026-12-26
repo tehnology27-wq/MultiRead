@@ -430,12 +430,16 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         model.search(q, matches -> {
             if (token != searchToken || !q.equals(query)) return;
             searchMatches = matches != null ? matches : new ArrayList<>();
-            currentMatch = searchMatches.isEmpty() ? -1 : 0;
+            // Start from the first match at/after the visible position,
+            // not always from the first match in the document.
+            currentMatch = searchMatches.isEmpty() ? -1
+                    : firstMatchAtOrAfter(pdfView == null ? null
+                            : pdfView.getViewportAnchor());
             if (pdfView != null) {
                 if (searchMatches.isEmpty()) {
                     pdfView.clearSearch();
                 } else {
-                    pdfView.setSearchResults(searchMatches, 0);
+                    pdfView.setSearchResults(searchMatches, currentMatch);
                 }
             }
             updateSearchCount();
@@ -457,10 +461,62 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         searchCount.setText(getString(R.string.match_count, index + 1, searchMatches.size()));
     }
 
+    /** First match containing or following the anchor {page, offset}. */
+    private int firstMatchAtOrAfter(int[] anchor) {
+        if (anchor == null) return 0;
+        for (int i = 0; i < searchMatches.size(); i++) {
+            PdfDocumentModel.SearchMatch m = searchMatches.get(i);
+            if (m.page > anchor[0]) return i;
+            if (m.page == anchor[0] && (anchor[1] < 0 || m.end > anchor[1])) return i;
+        }
+        return 0;
+    }
+
+    /** First match strictly after the anchor, wrapping to the first match. */
+    private int firstMatchAfter(int[] anchor) {
+        for (int i = 0; i < searchMatches.size(); i++) {
+            PdfDocumentModel.SearchMatch m = searchMatches.get(i);
+            if (m.page > anchor[0]) return i;
+            if (m.page == anchor[0] && anchor[1] >= 0 && m.start > anchor[1]) return i;
+        }
+        return 0;
+    }
+
+    /** Last match strictly before the anchor, wrapping to the last match. */
+    private int lastMatchBefore(int[] anchor) {
+        for (int i = searchMatches.size() - 1; i >= 0; i--) {
+            PdfDocumentModel.SearchMatch m = searchMatches.get(i);
+            if (m.page < anchor[0]) return i;
+            if (m.page == anchor[0] && anchor[1] >= 0 && m.end <= anchor[1]) return i;
+        }
+        return searchMatches.size() - 1;
+    }
+
     private void moveMatch(int delta) {
         if (searchMatches == null || searchMatches.isEmpty()) return;
         int size = searchMatches.size();
-        currentMatch = ((currentMatch + delta) % size + size) % size;
+        int target;
+        int[] anchor = pdfView == null ? null : pdfView.getViewportAnchor();
+        boolean anchorOnCurrent = false;
+        if (anchor != null && currentMatch >= 0 && currentMatch < size) {
+            PdfDocumentModel.SearchMatch cur = searchMatches.get(currentMatch);
+            anchorOnCurrent = anchor[0] == cur.page && anchor[1] >= cur.start
+                    && anchor[1] <= cur.end;
+        }
+        if (anchor == null || anchor[1] < 0 || anchorOnCurrent) {
+            // The viewport is centered on the current match (or the page
+            // text is not loaded yet): step sequentially from it.
+            target = currentMatch < 0
+                    ? (delta > 0 ? 0 : size - 1)
+                    : ((currentMatch + delta) % size + size) % size;
+        } else if (delta > 0) {
+            // The user scrolled away manually: go to the next match after
+            // what is currently visible instead of after the old match.
+            target = firstMatchAfter(anchor);
+        } else {
+            target = lastMatchBefore(anchor);
+        }
+        currentMatch = target;
         pdfView.showMatch(currentMatch);
         updateSearchCount();
     }
