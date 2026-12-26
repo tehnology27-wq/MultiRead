@@ -21,8 +21,9 @@ import java.util.List;
  *
  * <p>Glyph geometry is computed from the text matrix and then transformed by
  * the page rotation, so selection and search highlights stay correct on pages
- * with {@code /Rotate 90}, {@code 180} and {@code 270}. Text itself is grouped
- * in the unrotated page space, which keeps the logical reading order.</p>
+ * with {@code /Rotate 90}, {@code 180} and {@code 270}. Text lines are grouped
+ * in display space by each glyph's display direction, which keeps the logical
+ * reading order on rotated pages as well.</p>
  */
 public final class PdfPageText {
     public final int pageIndex;
@@ -66,80 +67,6 @@ public final class PdfPageText {
             if (b.bottom() > bottom) bottom = b.bottom();
             if (b.x < left) left = b.x;
             if (b.right() > right) right = b.right();
-        }
-    }
-
-    private static final class RawLine {
-        final float baseline;
-        final List<float[]> boxes = new ArrayList<>();
-        final List<String> texts = new ArrayList<>();
-        final List<Float> keys = new ArrayList<>();
-        final List<Integer> angles = new ArrayList<>();
-        float maxH;
-
-        RawLine(float baseline, float h, int angle) {
-            this.baseline = baseline;
-            this.maxH = h;
-            this.angles.add(angle);
-        }
-
-        boolean accepts(float baseline, float h) {
-            float tol = Math.max(2.0f, Math.min(maxH, h) * 0.55f);
-            return Math.abs(baseline - this.baseline) <= tol;
-        }
-
-        void add(String text, float key, float x, float y, float w, float h, int angle) {
-            boxes.add(new float[]{x, y, w, h});
-            texts.add(text);
-            keys.add(key);
-            angles.add(angle);
-            if (h > maxH) maxH = h;
-        }
-
-        Line toLine() {
-            if (boxes.isEmpty()) return null;
-            List<Integer> order = new ArrayList<>();
-            for (int i = 0; i < boxes.size(); i++) order.add(i);
-            Collections.sort(order, new Comparator<Integer>() {
-                @Override
-                public int compare(Integer a, Integer b) {
-                    return Float.compare(keys.get(a), keys.get(b));
-                }
-            });
-            Line line = new Line();
-            int first = order.get(0);
-            int angle = angles.get(first);
-            line.vertical = angle == 90 || angle == 270;
-            line.reversed = angle == 180 || angle == 270;
-            for (Integer idx : order) {
-                float[] r = boxes.get(idx);
-                String t = texts.get(idx);
-                if (t == null) continue;
-                t = t.replace('\r', ' ').replace('\n', ' ');
-                if (t.isEmpty()) continue;
-                Box b = new Box();
-                b.text = t;
-                b.x = r[0];
-                b.y = r[1];
-                b.w = r[2];
-                b.h = r[3];
-                line.boxes.add(b);
-                line.updateBounds(b);
-            }
-            if (line.boxes.isEmpty()) return null;
-            if (line.top == Float.MAX_VALUE) {
-                line.top = baseline - maxH;
-                line.bottom = baseline;
-            }
-            if (line.right <= line.left) {
-                line.left = line.boxes.get(0).x;
-                line.right = line.left + Math.max(1f, line.boxes.get(0).w);
-            }
-            if (line.bottom <= line.top) {
-                line.top = line.boxes.get(0).y;
-                line.bottom = line.top + Math.max(1f, line.boxes.get(0).h);
-            }
-            return line;
         }
     }
 
@@ -241,23 +168,33 @@ public final class PdfPageText {
      */
     private static final class Glyph {
         final String text;
-        final float ux;
-        final float baseline;
         final float x;
         final float y;
         final float w;
         final float h;
-        final int angle;
+        /** Display direction is horizontal (advance along display X). */
+        final boolean horiz;
+        /** Display advance goes toward decreasing X (horizontal) or Y (vertical). */
+        final boolean reversed;
+        /** Cross-axis center in display points: Y for horizontal, X for vertical. */
+        final float baselineCoord;
+        /** Start edge along the reading direction (negated when reversed). */
+        final float alongCoord;
+        /** Box size across the advance direction. */
+        final float crossSize;
 
-        Glyph(String text, float ux, float baseline, float x, float y, float w, float h, int angle) {
+        Glyph(String text, float x, float y, float w, float h, boolean horiz,
+              boolean reversed, float baselineCoord, float alongCoord, float crossSize) {
             this.text = text;
-            this.ux = ux;
-            this.baseline = baseline;
             this.x = x;
             this.y = y;
             this.w = w;
             this.h = h;
-            this.angle = angle;
+            this.horiz = horiz;
+            this.reversed = reversed;
+            this.baselineCoord = baselineCoord;
+            this.alongCoord = alongCoord;
+            this.crossSize = crossSize;
         }
     }
 
@@ -339,9 +276,42 @@ public final class PdfPageText {
                 break;
         }
 
-        int angle = (dir + pageRotation) % 360;
-        return new Glyph(tp.getUnicode(), tx, cropH - ty,
-                dx0, dy0, Math.max(0f, dx1 - dx0), Math.max(0f, dy1 - dy0), angle);
+        float gw = Math.max(0f, dx1 - dx0);
+        float gh = Math.max(0f, dy1 - dy0);
+        // Display direction: rotate the unrotated direction vector
+        // (cos/sin of the text direction, y-up) by the page rotation
+        // (clockwise) into display coordinates (y-down).
+        double rad = Math.toRadians(tp.getDir());
+        double vx = Math.cos(rad);
+        double vy = Math.sin(rad);
+        double dvx;
+        double dvy;
+        switch (pageRotation) {
+            case 90:
+                dvx = vy;
+                dvy = vx;
+                break;
+            case 180:
+                dvx = -vx;
+                dvy = vy;
+                break;
+            case 270:
+                dvx = -vy;
+                dvy = -vx;
+                break;
+            default:
+                dvx = vx;
+                dvy = -vy;
+                break;
+        }
+        boolean horiz = Math.abs(dvx) >= Math.abs(dvy);
+        boolean reversed = horiz ? dvx < 0 : dvy < 0;
+        float baselineCoord = horiz ? dy0 + gh / 2f : dx0 + gw / 2f;
+        float alongCoord = horiz ? (reversed ? -(dx0 + gw) : dx0)
+                : (reversed ? -(dy0 + gh) : dy0);
+        float crossSize = horiz ? gh : gw;
+        return new Glyph(tp.getUnicode(), dx0, dy0, gw, gh, horiz, reversed,
+                baselineCoord, alongCoord, crossSize);
     }
 
     private static Built buildPage(List<List<TextPosition>> articles, int pageRotation,
@@ -351,44 +321,119 @@ public final class PdfPageText {
         if (articles != null) {
             for (List<TextPosition> article : articles) {
                 if (article == null || article.isEmpty()) continue;
-                List<TextPosition> positions = new ArrayList<>(article);
-                Collections.sort(positions, new Comparator<TextPosition>() {
+                List<Glyph> glyphs = new ArrayList<>();
+                for (TextPosition tp : article) {
+                    String u = tp.getUnicode();
+                    if (u == null || u.isEmpty()) continue;
+                    glyphs.add(glyphOf(tp, pageRotation, cropW, cropH));
+                }
+                // Group in DISPLAY space: sort by orientation (horizontal
+                // lines first), then by cross-axis position (display Y for
+                // horizontal text, display X for vertical text), then
+                // along the reading direction. Grouping in unrotated
+                // space instead glues glyphs from different visual lines
+                // together on rotated pages (e.g. /Rotate 90 with
+                // direction-90 text), producing page-long bogus lines.
+                Collections.sort(glyphs, new Comparator<Glyph>() {
                     @Override
-                    public int compare(TextPosition a, TextPosition b) {
-                        int c = Float.compare(
-                                cropH - a.getTextMatrix().getTranslateY(),
-                                cropH - b.getTextMatrix().getTranslateY());
+                    public int compare(Glyph a, Glyph b) {
+                        if (a.horiz != b.horiz) return a.horiz ? -1 : 1;
+                        int c = Float.compare(a.baselineCoord, b.baselineCoord);
                         if (c != 0) return c;
-                        return Float.compare(
-                                a.getTextMatrix().getTranslateX(),
-                                b.getTextMatrix().getTranslateX());
+                        return Float.compare(a.alongCoord, b.alongCoord);
                     }
                 });
 
-                List<RawLine> rawLines = new ArrayList<>();
-                for (TextPosition tp : positions) {
-                    String u = tp.getUnicode();
-                    if (u == null || u.isEmpty()) continue;
-                    Glyph g = glyphOf(tp, pageRotation, cropW, cropH);
-
-                    RawLine target = null;
-                    if (!rawLines.isEmpty()) {
-                        RawLine last = rawLines.get(rawLines.size() - 1);
-                        if (last.accepts(g.baseline, g.h)) target = last;
+                Line current = null;
+                float refBaseline = 0f;
+                float refCross = 0f;
+                float prevAlongEnd = 0f;
+                for (Glyph g : glyphs) {
+                    float alongSize = g.horiz ? g.w : g.h;
+                    boolean sameLine = false;
+                    if (current != null && current.vertical == !g.horiz) {
+                        float cross = Math.min(refCross, g.crossSize);
+                        float tol = Math.max(1.2f, cross * 0.55f);
+                        sameLine = Math.abs(g.baselineCoord - refBaseline) <= tol;
+                        if (sameLine) {
+                            // A huge gap along the line means a new label
+                            // or table cell starts here; gluing distant
+                            // fragments into one line would invent words
+                            // (and search matches) that are not adjacent
+                            // in the document.
+                            float gap = g.alongCoord - prevAlongEnd;
+                            float splitAt = Math.min(100f, Math.max(24f,
+                                    6f * Math.max(refCross, g.crossSize)));
+                            if (gap > splitAt) sameLine = false;
+                        }
                     }
-                    if (target == null) {
-                        target = new RawLine(g.baseline, g.h, g.angle);
-                        rawLines.add(target);
+                    if (!sameLine) {
+                        if (current != null && !current.boxes.isEmpty()) {
+                            allLines.add(current);
+                        }
+                        current = new Line();
+                        current.vertical = !g.horiz;
+                        current.reversed = g.reversed;
+                        refBaseline = g.baselineCoord;
+                        refCross = g.crossSize;
                     }
-                    target.add(u, g.ux, g.x, g.y, g.w, g.h, g.angle);
+                    prevAlongEnd = g.alongCoord + alongSize;
+                    String t = g.text.replace('\r', ' ').replace('\n', ' ');
+                    if (t.isEmpty()) continue;
+                    Box b = new Box();
+                    b.text = t;
+                    b.x = g.x;
+                    b.y = g.y;
+                    b.w = g.w;
+                    b.h = g.h;
+                    current.boxes.add(b);
+                    current.updateBounds(b);
                 }
-
-                for (RawLine rl : rawLines) {
-                    Line line = rl.toLine();
-                    if (line != null && !line.boxes.isEmpty()) allLines.add(line);
-                }
+                if (current != null && !current.boxes.isEmpty()) allLines.add(current);
             }
         }
+
+        // Boxes inside a line arrive ordered by baseline, which can
+        // interleave glyphs from distant labels sharing a baseline
+        // band. Re-sort each line along the reading direction and cut
+        // it at large gaps, so distant fragments become separate lines
+        // in reading order (and do not invent adjacencies between them).
+        List<Line> ordered = new ArrayList<>();
+        for (Line line : allLines) {
+            Collections.sort(line.boxes, new Comparator<Box>() {
+                @Override
+                public int compare(Box a, Box b) {
+                    return Float.compare(alongStart(line, a), alongStart(line, b));
+                }
+            });
+            Line cur = null;
+            float prevEnd = 0f;
+            float prevCross = 0f;
+            for (Box b : line.boxes) {
+                float aStart = alongStart(line, b);
+                float aSize = line.vertical ? b.h : b.w;
+                float cross = line.vertical ? b.w : b.h;
+                boolean split = false;
+                if (cur != null) {
+                    float gap = aStart - prevEnd;
+                    float splitAt = Math.min(100f, Math.max(24f,
+                            6f * Math.max(prevCross, cross)));
+                    split = gap > splitAt;
+                }
+                if (split || cur == null) {
+                    if (cur != null && !cur.boxes.isEmpty()) ordered.add(cur);
+                    cur = new Line();
+                    cur.vertical = line.vertical;
+                    cur.reversed = line.reversed;
+                }
+                cur.boxes.add(b);
+                cur.updateBounds(b);
+                prevEnd = aStart + aSize;
+                prevCross = cross;
+            }
+            if (cur != null && !cur.boxes.isEmpty()) ordered.add(cur);
+        }
+        allLines = ordered;
 
         StringBuilder sb = new StringBuilder();
         List<Line> kept = new ArrayList<>();
@@ -466,6 +511,13 @@ public final class PdfPageText {
         }
     }
 
+    private static float alongStart(Line line, Box b) {
+        if (!line.vertical) {
+            return line.reversed ? -(b.x + b.w) : b.x;
+        }
+        return line.reversed ? -(b.y + b.h) : b.y;
+    }
+
     private static void addSyntheticSpaces(Line line) {
         if (line.boxes.size() < 2) return;
         List<Box> expanded = new ArrayList<>();
@@ -479,8 +531,16 @@ public final class PdfPageText {
                 } else {
                     gap = line.reversed ? prev.y - current.bottom() : current.y - prev.bottom();
                 }
-                float minH = Math.min(prev.h, current.h);
-                float threshold = Math.max(1.2f, minH * 0.18f);
+                float minH = line.vertical
+                        ? Math.min(prev.w, current.w)
+                        : Math.min(prev.h, current.h);
+                // Vertical labels in CAD drawings space their glyphs by
+                // more than the glyph boxes, so a modest gap there is
+                // tracking, not a word space (inserting one would break
+                // numbers like "23" into "2 3" and hide the matches).
+                float threshold = line.vertical
+                        ? Math.max(1.2f, minH)
+                        : Math.max(1.2f, minH * 0.18f);
                 boolean needsSpace = gap > threshold
                         && !endsWithSpace(prev.text)
                         && !startsWithSpace(current.text)
@@ -634,34 +694,86 @@ public final class PdfPageText {
             float maxX = -Float.MAX_VALUE;
             float minY = Float.MAX_VALUE;
             float maxY = -Float.MAX_VALUE;
+            float prevAlongEnd = 0f;
+            float prevAlongSize = 0f;
+            boolean started = false;
             for (Box b : line.boxes) {
                 if (b.end <= start || b.start >= end) continue;
                 float bx0 = b.x;
                 float bx1 = b.right();
-                if (!line.vertical && b.text.length() > 0 && b.end > b.start) {
+                float by0 = b.y;
+                float by1 = b.bottom();
+                if (b.text.length() > 0 && b.end > b.start) {
                     int overlapStart = Math.max(start, b.start);
                     int overlapEnd = Math.min(end, b.end);
-                    if (overlapStart > b.start) {
-                        bx0 = b.x + b.w * (overlapStart - b.start) / (float) b.text.length();
-                    }
-                    if (overlapEnd < b.end) {
-                        bx1 = b.x + b.w * (overlapEnd - b.start) / (float) b.text.length();
+                    float frac0 = (overlapStart - b.start) / (float) b.text.length();
+                    float frac1 = (overlapEnd - b.start) / (float) b.text.length();
+                    if (!line.vertical) {
+                        if (!line.reversed) {
+                            bx0 = b.x + b.w * frac0;
+                            bx1 = b.x + b.w * frac1;
+                        } else {
+                            bx1 = b.right() - b.w * frac0;
+                            bx0 = b.right() - b.w * frac1;
+                        }
+                    } else {
+                        if (!line.reversed) {
+                            by0 = b.y + b.h * frac0;
+                            by1 = b.y + b.h * frac1;
+                        } else {
+                            by1 = b.bottom() - b.h * frac0;
+                            by0 = b.bottom() - b.h * frac1;
+                        }
                     }
                 }
+                // Split the highlight into clusters at large gaps along
+                // the reading direction. A line can contain distant
+                // labels on the same row; without this the rectangle
+                // would stretch across the whole gap between them.
+                float alongStart;
+                float alongEnd;
+                float alongSize;
+                if (!line.vertical) {
+                    alongSize = bx1 - bx0;
+                    alongStart = line.reversed ? -bx1 : bx0;
+                    alongEnd = alongStart + alongSize;
+                } else {
+                    alongSize = by1 - by0;
+                    alongStart = line.reversed ? -by1 : by0;
+                    alongEnd = alongStart + alongSize;
+                }
+                boolean splitHere = false;
+                if (started) {
+                    float gap = alongStart - prevAlongEnd;
+                    float splitAt = Math.max(18f,
+                            5f * Math.max(prevAlongSize, alongSize));
+                    if (gap > splitAt) {
+                        splitHere = true;
+                        if (maxX > minX && maxY > minY) {
+                            out.add(new RectF(minX, minY, maxX, maxY));
+                        }
+                        minX = Float.MAX_VALUE;
+                        maxX = -Float.MAX_VALUE;
+                        minY = Float.MAX_VALUE;
+                        maxY = -Float.MAX_VALUE;
+                    }
+                }
+                boolean newCluster = !started || splitHere;
                 if (bx0 < minX) minX = bx0;
                 if (bx1 > maxX) maxX = bx1;
-                if (b.y < minY) minY = b.y;
-                if (b.bottom() > maxY) maxY = b.bottom();
+                if (by0 < minY) minY = by0;
+                if (by1 > maxY) maxY = by1;
+                prevAlongEnd = newCluster ? alongEnd
+                        : Math.max(prevAlongEnd, alongEnd);
+                prevAlongSize = alongSize;
+                started = true;
             }
-            if (maxX <= minX || maxY <= minY) continue;
-            if (line.vertical) {
-                minX = line.left;
-                maxX = line.right;
-            } else {
-                minY = line.top;
-                maxY = line.bottom;
+            // Deliberately no expansion to the whole line bounds here:
+            // on pages whose lines were grouped imperfectly that would
+            // stretch the highlight across the entire page.
+            if (started && maxX > minX && maxY > minY) {
+                out.add(new RectF(minX, minY, maxX, maxY));
             }
-            out.add(new RectF(minX, minY, maxX, maxY));
         }
     }
 
