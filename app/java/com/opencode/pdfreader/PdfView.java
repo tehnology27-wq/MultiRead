@@ -685,6 +685,32 @@ public final class PdfView extends View {
         scrollY = cy - getHeight() / 2f;
         clampScroll();
         invalidate();
+        zoomToMatch(r, sx, sy);
+    }
+
+    /**
+     * Zoom in on the just-centered match so that it is shown enlarged.
+     * The target scale makes the match's cross-axis size (glyph height
+     * for horizontal text) about 10dp on screen, at least the double-tap
+     * zoom and at most 4x fit width. The current zoom is never reduced:
+     * if the user already zoomed in further, only the centering above
+     * applies. Zooming around the viewport center keeps the match
+     * (which was just centered there) in the middle of the screen.
+     */
+    private void zoomToMatch(RectF r, float sx, float sy) {
+        if (doc == null || getWidth() == 0 || getHeight() == 0) return;
+        float crossPts = Math.min(r.width(), r.height());
+        if (crossPts <= 0f) return;
+        float scale = Math.min(sx, sy);
+        float onScreen = crossPts * scale;
+        if (onScreen <= 0f) return;
+        float desired = Math.max(24f, Utils.dp(getContext(), 10f));
+        float target = zoom * (desired / onScreen);
+        if (target < DOUBLE_TAP_ZOOM) target = DOUBLE_TAP_ZOOM;
+        if (target > 4f) target = 4f;
+        if (target > zoom + 0.01f) {
+            animateZoomTo(target, getWidth() / 2f, getHeight() / 2f);
+        }
     }
 
     /**
