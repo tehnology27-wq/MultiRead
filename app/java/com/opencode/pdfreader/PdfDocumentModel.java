@@ -13,12 +13,24 @@ import android.os.ParcelFileDescriptor;
 import android.util.Log;
 
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
+import com.tom_roush.pdfbox.cos.COSArray;
+import com.tom_roush.pdfbox.cos.COSBase;
+import com.tom_roush.pdfbox.cos.COSDictionary;
 import com.tom_roush.pdfbox.cos.COSName;
+import com.tom_roush.pdfbox.cos.COSNumber;
+import com.tom_roush.pdfbox.cos.COSObject;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.pdmodel.PDPage;
 import com.tom_roush.pdfbox.pdmodel.PDResources;
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle;
 import com.tom_roush.pdfbox.pdmodel.font.PDFont;
+import com.tom_roush.pdfbox.pdmodel.graphics.PDXObject;
+import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject;
+import com.tom_roush.pdfbox.pdmodel.font.PDSimpleFont;
+import com.tom_roush.pdfbox.pdmodel.font.PDType0Font;
+import com.tom_roush.pdfbox.pdmodel.font.encoding.DictionaryEncoding;
+import com.tom_roush.pdfbox.pdmodel.font.encoding.Encoding;
+import com.tom_roush.pdfbox.pdmodel.font.encoding.GlyphList;
 
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -112,6 +124,8 @@ public final class PdfDocumentModel {
     private volatile boolean[] pagePdfBox;
     private volatile RenderModeListener renderModeListener;
     private final Object renderDocLock = new Object();
+    private final java.util.Set<Object> patchedIccImages =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Object, Boolean>());
     private PDDocument renderDoc;
     private com.tom_roush.pdfbox.rendering.PDFRenderer pdfBoxRenderer;
 
@@ -450,6 +464,70 @@ public final class PdfDocumentModel {
     }
 
     /**
+     * PDFBox-Android ignores ICC profiles and treats ICCBased images as
+     * DeviceRGB, which turns 1-bit CCITT (and other single-component)
+     * images into colour noise. Rewrite such images' ColorSpace to the
+     * device space matching the profile's component count (or the
+     * ICCBased alternate) on the render-only document copy. Runs once
+     * per distinct image dictionary, lazily per rendered page.
+     */
+    private void patchIccBasedImages(PDPage page) {
+        try {
+            PDResources resources = page.getResources();
+            if (resources == null) return;
+            COSName colorSpaceName = COSName.getPDFName("ColorSpace");
+            for (COSName xName : resources.getXObjectNames()) {
+                PDXObject xo;
+                try {
+                    xo = resources.getXObject(xName);
+                } catch (Throwable t) {
+                    continue;
+                }
+                if (!(xo instanceof PDImageXObject)) continue;
+                COSDictionary dict = ((PDImageXObject) xo).getCOSObject();
+                if (dict == null) continue;
+                synchronized (patchedIccImages) {
+                    if (!patchedIccImages.add(dict)) continue;
+                }
+                try {
+                    COSBase cs = derefCos(dict.getItem(colorSpaceName));
+                    if (!(cs instanceof COSArray)) continue;
+                    COSArray arr = (COSArray) cs;
+                    if (arr.size() < 2) continue;
+                    if (!COSName.ICCBASED.equals(derefCos(arr.get(0)))) continue;
+                    COSName repl = null;
+                    COSBase prof = derefCos(arr.get(1));
+                    if (prof instanceof COSDictionary) {
+                        COSBase nb = ((COSDictionary) prof).getItem(
+                                COSName.getPDFName("N"));
+                        if (nb instanceof COSNumber) {
+                            int comps = ((COSNumber) nb).intValue();
+                            if (comps == 1) repl = COSName.getPDFName("DeviceGray");
+                            else if (comps == 3) repl = COSName.getPDFName("DeviceRGB");
+                            else if (comps == 4) repl = COSName.getPDFName("DeviceCMYK");
+                        }
+                    }
+                    if (repl == null && arr.size() > 2) {
+                        COSBase alt = derefCos(arr.get(2));
+                        if (alt instanceof COSName) repl = (COSName) alt;
+                    }
+                    if (repl != null) dict.setItem(colorSpaceName, repl);
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static COSBase derefCos(COSBase base) {
+        COSBase cur = base;
+        for (int i = 0; i < 8 && cur instanceof COSObject; i++) {
+            cur = ((COSObject) cur).getObject();
+        }
+        return cur;
+    }
+
+    /**
      * Draws a page into an existing ARGB bitmap using PDFBox. PDFBox's font
      * substitution is used for fonts which are not embedded in the PDF, which
      * makes Cyrillic documents produced by Word/ LibreOffice readable.
@@ -463,6 +541,7 @@ public final class PdfDocumentModel {
                 pdfBoxRenderer = new com.tom_roush.pdfbox.rendering.PDFRenderer(renderDoc);
             }
             PDPage pdPage = renderDoc.getPage(page);
+            patchIccBasedImages(pdPage);
             PDRectangle box = pdPage.getCropBox();
             float pageWidth = Math.max(1f, box.getWidth());
             float pageHeight = Math.max(1f, box.getHeight());
@@ -746,13 +825,66 @@ public final class PdfDocumentModel {
         } catch (Throwable t) {
             return false;
         }
+        // Composite (CID) fonts without an embedded descendant cannot be
+        // substituted reliably: their CIDs are font-specific glyph ids,
+        // not Unicode code points, so the platform renderer shows wrong
+        // or missing glyphs for them. Keep the PDFBox fallback here.
+        try {
+            if (font instanceof PDType0Font) return true;
+            String subtype = font.getSubType();
+            if ("Type0".equals(subtype)) return true;
+        } catch (Throwable ignored) {
+        }
         String name = font.getName();
         if (name == null || name.trim().isEmpty()) return true;
         String base = name.trim();
         int plus = base.indexOf('+');
         if (plus >= 0 && plus <= 6) base = base.substring(plus + 1);
         base = base.replace(',', '-').toLowerCase(Locale.ROOT);
-        return !isStandard14FontName(base);
+        if (isStandard14FontName(base)) return false;
+        // Well-known families that Android can substitute (Liberation
+        // Sans/Serif/Mono for Arial/Times New Roman/Courier, Carlito
+        // for Calibri, Noto fallback for the rest) render correctly in
+        // the platform renderer, images included. PDFBox rendering of
+        // such pages mangles CCITT/1-bit images, so only fall back to
+        // it when substitution really is unsafe: an unknown family, or
+        // a custom encoding whose glyph names cannot be resolved.
+        if (!isSubstitutableFamily(base)) return true;
+        return hasUnresolvableDifferences(font);
+    }
+
+    private static boolean isSubstitutableFamily(String base) {
+        String[] prefixes = {"arial", "helvetica", "times", "courier",
+                "liberation", "dejavu", "carlito", "calibri", "caladea",
+                "cambria", "georgia", "verdana", "tahoma"};
+        for (String prefix : prefixes) {
+            if (base.startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * True when a simple font uses a custom encoding (Differences)
+     * with glyph names that the Adobe Glyph List cannot resolve to
+     * Unicode; the platform renderer cannot substitute such a font.
+     */
+    private static boolean hasUnresolvableDifferences(PDFont font) {
+        try {
+            if (!(font instanceof PDSimpleFont)) return false;
+            Encoding enc = ((PDSimpleFont) font).getEncoding();
+            if (!(enc instanceof DictionaryEncoding)) return false;
+            Map<Integer, String> diffs = ((DictionaryEncoding) enc).getDifferences();
+            if (diffs == null || diffs.isEmpty()) return false;
+            GlyphList agl = GlyphList.getAdobeGlyphList();
+            for (String glyphName : diffs.values()) {
+                if (glyphName == null || glyphName.isEmpty()) continue;
+                if (glyphName.length() == 1) continue;
+                if (agl == null || agl.toUnicode(glyphName) == null) return true;
+            }
+            return false;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private static boolean isStandard14FontName(String name) {
