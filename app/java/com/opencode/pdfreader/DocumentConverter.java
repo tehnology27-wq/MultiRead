@@ -343,7 +343,8 @@ final class DocumentConverter {
                                                          ProgressCallback progress)
             throws IOException {
         if (!DjvuParser.isAvailable()) {
-            throw new UnsupportedFormatException("DjVu decoder unavailable");
+            throw new UnsupportedFormatException(
+                    "DjVu decoder unavailable: " + DjvuParser.loadError());
         }
         int count = DjvuParser.pageCount(source);
         if (count <= 0) {

@@ -241,7 +241,9 @@ public final class PdfDocumentModel {
             if (format == DocumentConverter.Format.UNKNOWN) {
                 if (owned) file.delete();
                 throw new DocumentConverter.UnsupportedFormatException(
-                        "Unsupported document format");
+                        "Unsupported document format: ext="
+                                + DocumentConverter.extension(name)
+                                + " size=" + file.length());
             }
             File dir = new File(app.getCacheDir(), "pdf");
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create cache");

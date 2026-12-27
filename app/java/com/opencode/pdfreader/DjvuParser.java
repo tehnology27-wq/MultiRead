@@ -25,6 +25,7 @@ import java.util.concurrent.Future;
 final class DjvuParser {
     private static final String TAG = "DjvuParser";
     private static boolean loaded;
+    private static volatile String loadError = "";
 
     static {
         tryLoad(null);
@@ -50,6 +51,7 @@ final class DjvuParser {
             loaded = true;
             return;
         } catch (Throwable t) {
+            loadError = String.valueOf(t);
             Log.w(TAG, "loadLibrary(djvurender) failed, retrying with explicit dependency load", t);
         }
         java.util.List<String> dirs = new java.util.ArrayList<>();
@@ -79,6 +81,7 @@ final class DjvuParser {
                 loaded = true;
                 return;
             } catch (Throwable t) {
+                loadError = String.valueOf(t);
                 Log.w(TAG, "retry loadLibrary(djvurender) from " + dir + " failed", t);
             }
             try {
@@ -89,6 +92,7 @@ final class DjvuParser {
                     return;
                 }
             } catch (Throwable t) {
+                loadError = String.valueOf(t);
                 Log.w(TAG, "explicit load of libdjvurender.so from " + dir + " failed", t);
             }
         }
@@ -109,6 +113,10 @@ final class DjvuParser {
 
     static boolean isAvailable() {
         return loaded;
+    }
+
+    static String loadError() {
+        return loadError;
     }
 
     static int pageCount(File file) {

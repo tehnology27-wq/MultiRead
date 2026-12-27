@@ -289,8 +289,15 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
                     if (destroyed || generation != loadGeneration.get()) return;
                     hideLoading();
                     if (t instanceof DocumentConverter.UnsupportedFormatException) {
+                        String unsupportedMsg = Utils.unsupportedMessage(this, requestedName);
+                        String detail = t.getMessage();
+                        if (detail != null
+                                && (detail.contains("DjVu decoder")
+                                || detail.contains("ext="))) {
+                            unsupportedMsg += "\n" + detail;
+                        }
                         showError(getString(R.string.error_unsupported_title),
-                                Utils.unsupportedMessage(this, requestedName));
+                                unsupportedMsg);
                     } else {
                         showError(getString(R.string.error_open), errorText(t));
                     }
