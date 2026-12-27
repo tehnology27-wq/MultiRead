@@ -46,6 +46,22 @@ final class DjvuParser {
 
     private static void tryLoad(Context context) {
         if (loaded) return;
+        // Android's app linker namespace does not search the app lib
+        // dir for transitive DT_NEEDED entries, and versioned sonames
+        // (libjpeg.so.8, libz.so.1) cannot be found by loadLibrary
+        // under their versioned file names. Bundled libraries are
+        // therefore shipped under unversioned file names (their ELF
+        // SONAMEs are unchanged) and preloaded here in dependency
+        // order by base name, which registers them by SONAME for the
+        // subsequent dependent loads.
+        String[] preload = {"jpeg", "z", "c++_shared", "iconv", "djvulibre"};
+        for (String name : preload) {
+            try {
+                System.loadLibrary(name);
+            } catch (Throwable t) {
+                loadError = String.valueOf(t);
+            }
+        }
         try {
             System.loadLibrary("djvurender");
             loaded = true;
@@ -68,7 +84,7 @@ final class DjvuParser {
                 if (!d.isEmpty() && !dirs.contains(d)) dirs.add(d);
             }
         }
-        String[] deps = {"libdjvulibre.so", "libjpeg.so.8", "libz.so.1", "libc++_shared.so"};
+        String[] deps = {"libdjvulibre.so", "libjpeg.so", "libz.so", "libc++_shared.so"};
         for (String dir : dirs) {
             for (String dep : deps) {
                 try {

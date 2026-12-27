@@ -22,6 +22,10 @@ final class DwgParser {
 
     static {
         try {
+            System.loadLibrary("iconv");
+        } catch (Throwable ignored) {
+        }
+        try {
             System.loadLibrary("dwgrender");
             loaded = true;
         } catch (Throwable t) {

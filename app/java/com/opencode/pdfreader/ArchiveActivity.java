@@ -27,6 +27,16 @@ public final class ArchiveActivity extends Activity {
     private static boolean loaded;
 
     static {
+        // Preload versioned-SONAME dependencies by base name (see
+        // DjvuParser): the app linker namespace does not resolve
+        // transitive DT_NEEDED entries from the app lib dir.
+        String[] preload = {"iconv", "crypto", "bz2", "z", "lzma", "xml2", "archive"};
+        for (String name : preload) {
+            try {
+                System.loadLibrary(name);
+            } catch (Throwable ignored) {
+            }
+        }
         try {
             System.loadLibrary("archivejni");
             loaded = true;
