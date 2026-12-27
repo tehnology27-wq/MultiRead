@@ -205,6 +205,35 @@
             android:src="@drawable/ic_chevron_right"
             android:tint="@color/text" />
 
+        <View
+            android:layout_width="1dp"
+            android:layout_height="30dp"
+            android:layout_marginStart="2dp"
+            android:layout_marginEnd="2dp"
+            android:background="#33FFFFFF" />
+
+        <ImageButton
+            android:id="@+id/btn_prev_file"
+            android:layout_width="52dp"
+            android:layout_height="match_parent"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_prev_file"
+            android:padding="11dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_chevrons_left"
+            android:tint="@color/text" />
+
+        <ImageButton
+            android:id="@+id/btn_next_file"
+            android:layout_width="52dp"
+            android:layout_height="match_parent"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_next_file"
+            android:padding="11dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_chevrons_right"
+            android:tint="@color/text" />
+
     </LinearLayout>
 
     <LinearLayout

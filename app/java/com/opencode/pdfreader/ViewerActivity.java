@@ -78,6 +78,8 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
     private TextView pageIndicator;
     private android.widget.ImageButton prevPageButton;
     private android.widget.ImageButton nextPageButton;
+    private android.widget.ImageButton prevFileButton;
+    private android.widget.ImageButton nextFileButton;
     private int currentSheetIndex = -1;
 
     private static final class SiblingFile {
@@ -205,10 +207,14 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         findViewById(R.id.btn_next_match).setOnClickListener(v -> moveMatch(1));
         prevPageButton = findViewById(R.id.btn_prev_page);
         nextPageButton = findViewById(R.id.btn_next_page);
-        prevPageButton.setOnClickListener(v -> moveFile(-1));
-        nextPageButton.setOnClickListener(v -> moveFile(1));
-        prevPageButton.setEnabled(false);
-        nextPageButton.setEnabled(false);
+        prevPageButton.setOnClickListener(v -> movePage(-1));
+        nextPageButton.setOnClickListener(v -> movePage(1));
+        prevFileButton = findViewById(R.id.btn_prev_file);
+        nextFileButton = findViewById(R.id.btn_next_file);
+        prevFileButton.setOnClickListener(v -> moveFile(-1));
+        nextFileButton.setOnClickListener(v -> moveFile(1));
+        prevFileButton.setEnabled(false);
+        nextFileButton.setEnabled(false);
         pageIndicator.setOnClickListener(v -> {
             if (model != null && !model.getSheetMarks().isEmpty()) {
                 showSheetPicker();
@@ -761,18 +767,16 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
     }
 
     private void updateFileNavButtons() {
-        if (prevPageButton == null || nextPageButton == null) return;
+        if (prevFileButton == null || nextFileButton == null) return;
         boolean hasList = siblingFiles != null && !siblingFiles.isEmpty() && siblingIndex >= 0;
         boolean canPrev = hasList ? siblingIndex > 0 : folderNavPossible;
         boolean canNext = hasList ? siblingIndex < siblingFiles.size() - 1 : folderNavPossible;
-        prevPageButton.setEnabled(canPrev);
-        nextPageButton.setEnabled(canNext);
-        prevPageButton.setAlpha(canPrev ? 1f : 0.35f);
-        nextPageButton.setAlpha(canNext ? 1f : 0.35f);
-        prevPageButton.setContentDescription(getString(
-                hasList ? R.string.cd_prev_file : R.string.cd_prev_page));
-        nextPageButton.setContentDescription(getString(
-                hasList ? R.string.cd_next_file : R.string.cd_next_page));
+        prevFileButton.setEnabled(canPrev);
+        nextFileButton.setEnabled(canNext);
+        prevFileButton.setAlpha(canPrev ? 1f : 0.35f);
+        nextFileButton.setAlpha(canNext ? 1f : 0.35f);
+        prevFileButton.setContentDescription(getString(R.string.cd_prev_file));
+        nextFileButton.setContentDescription(getString(R.string.cd_next_file));
     }
 
     private void moveFile(int delta) {
@@ -832,6 +836,24 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
             }
         }
         return (la.length() - i) - (lb.length() - j);
+    }
+
+    private void movePage(int delta) {
+        if (model == null) return;
+        if (!model.getSheetMarks().isEmpty()) {
+            int target = currentSheetIndex + delta;
+            if (target < 0) target = 0;
+            if (target >= model.getSheetMarks().size()) {
+                target = model.getSheetMarks().size() - 1;
+            }
+            goToSheet(target);
+            return;
+        }
+        int target = pdfView.getCurrentPage() + delta;
+        if (target < 0) target = 0;
+        if (target >= pageCount) target = pageCount - 1;
+        pdfView.goToPage(target);
+        updatePageIndicator(target);
     }
 
     private int sheetIndexForPage(int page) {
@@ -1267,7 +1289,14 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
             String name = model.getSheetMarks().get(idx).name;
             pageIndicator.setText(name);
             pageIndicator.setContentDescription(name);
-            updateFileNavButtons();
+            if (prevPageButton != null) {
+                prevPageButton.setEnabled(idx > 0);
+                prevPageButton.setContentDescription(getString(R.string.prev_sheet));
+            }
+            if (nextPageButton != null) {
+                nextPageButton.setEnabled(idx < model.getSheetMarks().size() - 1);
+                nextPageButton.setContentDescription(getString(R.string.next_sheet));
+            }
             return;
         }
         currentSheetIndex = -1;
