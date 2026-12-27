@@ -52,6 +52,7 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
     private static final int REQ_SAVE_COPY = 3001;
     private static final int REQ_EXPORT_TEXT = 3002;
     private static final int REQ_OPEN_OTHER = 3003;
+    private static final int REQ_OPEN_TREE = 3004;
 
     private PdfView pdfView;
     private PdfDocumentModel model;
@@ -104,6 +105,10 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
 
     private java.util.List<SiblingFile> siblingFiles;
     private int siblingIndex = -1;
+    private Uri currentSourceUri;
+    private Uri treeGrantUri;
+    private boolean folderNavPossible;
+    private int pendingFileDelta;
     private TextView searchCount;
     private TextView loadingText;
     private TextView loadingPercent;
@@ -561,6 +566,7 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
     // ----------------------------------------------------- folder navigation
 
     private void loadSiblingFiles(final Uri uri) {
+        currentSourceUri = uri;
         siblingFiles = null;
         siblingIndex = -1;
         updateFileNavButtons();
@@ -570,9 +576,63 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
                 if (destroyed) return;
                 siblingFiles = result.files.isEmpty() ? null : result.files;
                 siblingIndex = result.index;
+                folderNavPossible = computeFolderNavPossible(uri);
                 updateFileNavButtons();
+                if (pendingFileDelta != 0) {
+                    int delta = pendingFileDelta;
+                    pendingFileDelta = 0;
+                    moveFile(delta);
+                }
             });
         });
+    }
+
+    private boolean computeFolderNavPossible(Uri uri) {
+        try {
+            String scheme = uri.getScheme();
+            if ("file".equals(scheme)) {
+                String path = uri.getPath();
+                return path != null && new File(path).exists();
+            }
+            if ("content".equals(scheme)) {
+                String docId = DocumentsContract.getDocumentId(uri);
+                return docId != null && docId.indexOf(':') > 0;
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
+
+    private static String parentDocIdOf(Uri uri) {
+        try {
+            String docId = DocumentsContract.getDocumentId(uri);
+            if (docId == null) return null;
+            int colon = docId.indexOf(':');
+            if (colon < 0) return null;
+            String rel = docId.substring(colon + 1);
+            int slash = rel.lastIndexOf('/');
+            String parentRel = slash >= 0 ? rel.substring(0, slash) : "";
+            return docId.substring(0, colon) + ":" + parentRel;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private boolean requestFolderAccess() {
+        Uri src = currentSourceUri;
+        if (src == null || !"content".equals(src.getScheme())) return false;
+        try {
+            String authority = src.getAuthority();
+            String parentDocId = parentDocIdOf(src);
+            if (authority == null || parentDocId == null) return false;
+            Uri treeUri = DocumentsContract.buildTreeDocumentUri(authority, parentDocId);
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, treeUri);
+            startActivityForResult(intent, REQ_OPEN_TREE);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private SiblingList computeSiblings(Uri uri) {
@@ -635,12 +695,24 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         if (docId == null) return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
         int colon = docId.indexOf(':');
         if (colon < 0) return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
-        String volume = docId.substring(0, colon);
-        String rel = docId.substring(colon + 1);
-        int slash = rel.lastIndexOf('/');
-        String parentRel = slash >= 0 ? rel.substring(0, slash) : "";
-        String parentDocId = volume + ":" + parentRel;
-        Uri treeUri = DocumentsContract.buildTreeDocumentUri(authority, parentDocId);
+        String parentDocId = parentDocIdOf(uri);
+        if (parentDocId == null) {
+            return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
+        }
+        java.util.List<Uri> treeCandidates = new ArrayList<>();
+        if (treeGrantUri != null) {
+            try {
+                String treeDocId = DocumentsContract.getTreeDocumentId(treeGrantUri);
+                String prefix = treeDocId.endsWith(":") ? treeDocId : treeDocId + "/";
+                if (parentDocId.equals(treeDocId) || parentDocId.startsWith(prefix)) {
+                    treeCandidates.add(treeGrantUri);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        Uri derivedTree = DocumentsContract.buildTreeDocumentUri(authority, parentDocId);
+        if (!treeCandidates.contains(derivedTree)) treeCandidates.add(derivedTree);
+        Uri treeUri = treeCandidates.get(0);
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId);
         java.util.List<SiblingFile> out = new ArrayList<>();
         Cursor c = null;
@@ -691,10 +763,12 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
     private void updateFileNavButtons() {
         if (prevPageButton == null || nextPageButton == null) return;
         boolean hasList = siblingFiles != null && !siblingFiles.isEmpty() && siblingIndex >= 0;
-        boolean canPrev = hasList && siblingIndex > 0;
-        boolean canNext = hasList && siblingIndex < siblingFiles.size() - 1;
+        boolean canPrev = hasList ? siblingIndex > 0 : folderNavPossible;
+        boolean canNext = hasList ? siblingIndex < siblingFiles.size() - 1 : folderNavPossible;
         prevPageButton.setEnabled(canPrev);
         nextPageButton.setEnabled(canNext);
+        prevPageButton.setAlpha(canPrev ? 1f : 0.35f);
+        nextPageButton.setAlpha(canNext ? 1f : 0.35f);
         prevPageButton.setContentDescription(getString(
                 hasList ? R.string.cd_prev_file : R.string.cd_prev_page));
         nextPageButton.setContentDescription(getString(
@@ -702,7 +776,14 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
     }
 
     private void moveFile(int delta) {
-        if (siblingFiles == null || siblingIndex < 0) return;
+        if (siblingFiles == null || siblingIndex < 0) {
+            // No sibling list (yet): a single-document SAF grant does
+            // not include the parent folder, so ask the user for tree
+            // access to it and continue once granted.
+            pendingFileDelta = delta;
+            if (!requestFolderAccess()) pendingFileDelta = 0;
+            return;
+        }
         int target = siblingIndex + delta;
         if (target < 0 || target >= siblingFiles.size()) return;
         SiblingFile sibling = siblingFiles.get(target);
@@ -1131,6 +1212,13 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
             saveCopyTo(uri);
         } else if (requestCode == REQ_EXPORT_TEXT) {
             exportTextTo(uri);
+        } else if (requestCode == REQ_OPEN_TREE) {
+            Uri treeUri = data.getData();
+            if (treeUri != null) {
+                Utils.takePersistableRead(this, treeUri);
+                treeGrantUri = treeUri;
+                if (currentSourceUri != null) loadSiblingFiles(currentSourceUri);
+            }
         } else if (requestCode == REQ_OPEN_OTHER) {
             String name = Utils.displayName(this, uri);
             if (Utils.isUnsupportedByName(name)) {
