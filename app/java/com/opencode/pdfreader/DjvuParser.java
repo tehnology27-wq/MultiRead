@@ -1,6 +1,8 @@
 package com.opencode.pdfreader;
 
+import android.content.Context;
 import android.graphics.Bitmap;
+import android.util.Log;
 
 import java.io.File;
 import java.util.ArrayDeque;
@@ -21,14 +23,74 @@ import java.util.concurrent.Future;
  * session (shared dictionaries are decoded once per session).
  */
 final class DjvuParser {
+    private static final String TAG = "DjvuParser";
     private static boolean loaded;
 
     static {
+        tryLoad(null);
+    }
+
+    /**
+     * Loads the DjVu native libraries, explicitly preloading
+     * dependencies by absolute path first. A plain
+     * loadLibrary("djvurender") can fail in an app process when the
+     * linker resolves libdjvulibre's versioned dependencies
+     * (libjpeg.so.8, libz.so.1) to incompatible system copies;
+     * loading our bundled copies first registers them by SONAME so
+     * the bundled libdjvulibre binds to them. Safe to call repeatedly.
+     */
+    static synchronized void ensureLoaded(Context context) {
+        if (!loaded) tryLoad(context);
+    }
+
+    private static void tryLoad(Context context) {
+        if (loaded) return;
         try {
             System.loadLibrary("djvurender");
             loaded = true;
+            return;
         } catch (Throwable t) {
-            loaded = false;
+            Log.w(TAG, "loadLibrary(djvurender) failed, retrying with explicit dependency load", t);
+        }
+        java.util.List<String> dirs = new java.util.ArrayList<>();
+        if (context != null) {
+            try {
+                String dir = context.getApplicationInfo().nativeLibraryDir;
+                if (dir != null && !dir.isEmpty()) dirs.add(dir);
+            } catch (Throwable ignored) {
+            }
+        }
+        String path = System.getProperty("java.library.path");
+        if (path != null) {
+            for (String d : path.split(java.io.File.pathSeparator)) {
+                if (!d.isEmpty() && !dirs.contains(d)) dirs.add(d);
+            }
+        }
+        String[] deps = {"libdjvulibre.so", "libjpeg.so.8", "libz.so.1", "libc++_shared.so"};
+        for (String dir : dirs) {
+            for (String dep : deps) {
+                try {
+                    System.load(new File(dir, dep).getAbsolutePath());
+                } catch (Throwable ignored) {
+                }
+            }
+            try {
+                System.loadLibrary("djvurender");
+                loaded = true;
+                return;
+            } catch (Throwable t) {
+                Log.w(TAG, "retry loadLibrary(djvurender) from " + dir + " failed", t);
+            }
+            try {
+                File lib = new File(dir, "libdjvurender.so");
+                if (lib.isFile()) {
+                    System.load(lib.getAbsolutePath());
+                    loaded = true;
+                    return;
+                }
+            } catch (Throwable t) {
+                Log.w(TAG, "explicit load of libdjvurender.so from " + dir + " failed", t);
+            }
         }
     }
 

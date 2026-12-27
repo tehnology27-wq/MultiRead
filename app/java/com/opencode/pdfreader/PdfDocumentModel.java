@@ -247,6 +247,7 @@ public final class PdfDocumentModel {
             if (!dir.exists() && !dir.mkdirs()) throw new IOException("Cannot create cache");
             File converted = new File(dir, "conv-" + UUID.randomUUID().toString() + ".pdf");
             PDFBoxResourceLoader.init(app);
+            DjvuParser.ensureLoaded(app);
             try {
                 sheetMarks = DocumentConverter.convert(file, name, converted,
                         fileName -> app.getAssets().open("fonts/" + fileName),
