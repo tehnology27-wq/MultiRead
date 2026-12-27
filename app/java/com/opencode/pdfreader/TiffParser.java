@@ -17,12 +17,18 @@ import java.util.Set;
  * Baseline TIFF reader: uncompressed, PackBits and LZW strips/tiles,
  * gray/RGB/palette/CMYK, 1/2/4/8/16-bit samples, chunky and planar,
  * horizontal predictor, multi-frame files. CCITT fax compression
- * (3/4) is not supported.
+ * (2/3/4) is decoded through PDFBox's decoder; strip-based CCITT
+ * frames are streamed straight into the output bitmap with
+ * min-pooling downsampling so even huge scans keep thin lines and
+ * stay within a bounded memory budget.
  */
 final class TiffParser {
     private static final int MAX_FILE = 512 * 1024 * 1024;
     private static final int MAX_FRAMES = 64;
     private static final int MAX_DIM = 3600;
+    /** Long-edge cap for streamed CCITT decoding (huge fax scans). */
+    private static final int MAX_DIM_CCITT = 8000;
+    private static final long MAX_PIXELS_CCITT = 36_000_000L;
 
     private final byte[] data;
     private final boolean le;
@@ -193,6 +199,12 @@ final class TiffParser {
             if (bps[i] <= 0) bps[i] = 8;
         }
         long[] colorMap = tags.get(320);
+        boolean tiledEarly = tags.containsKey(322) && tags.containsKey(324);
+        if (ccitt && !tiledEarly) {
+            int fillOrder = (int) value(tags, 266, 1);
+            int pdfType = compression == 4 ? 4 : (compression == 2 ? 2 : 3);
+            return decodeCcittStripsStreaming(tags, w, h, pdfType, photometric, fillOrder);
+        }
         int strideX = 1;
         int strideY = 1;
         while (w / strideX > MAX_DIM || h / strideY > MAX_DIM) {
@@ -201,8 +213,9 @@ final class TiffParser {
         }
         int outW = (w + strideX - 1) / strideX;
         int outH = (h + strideY - 1) / strideY;
+        poolGray = spp == 1 && photometric != 3 && bps.length > 0 && bps[0] == 1;
         int[] pixels = new int[outW * outH];
-        java.util.Arrays.fill(pixels, 0xFF000000);
+        java.util.Arrays.fill(pixels, poolGray ? 0xFFFFFFFF : 0xFF000000);
 
         boolean tiled = tags.containsKey(322) && tags.containsKey(324);
         if (ccitt) {
@@ -225,6 +238,194 @@ final class TiffParser {
         Bitmap bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
         bmp.setPixels(pixels, 0, outW, 0, 0, outW, outH);
         return bmp;
+    }
+
+    /**
+     * Strip-based CCITT decoding streamed row by row into a Bitmap.
+     * Downsampling min-pools each stride-sized block (a pixel is black
+     * when any source pixel in its block is black), so thin lines
+     * survive instead of being point-sampled away, and no full-frame
+     * int[]/packed strip copies are held at once, which keeps memory
+     * bounded even for A0-sized 600dpi scans.
+     */
+    private Bitmap decodeCcittStripsStreaming(Map<Integer, long[]> tags, int w, int h,
+                                              int pdfType, int photometric, int fillOrder) {
+        long[] offsets = tags.get(273);
+        if (offsets == null || offsets.length == 0) return null;
+        long[] counts = tags.get(279);
+        int rowsPerStrip = (int) value(tags, 278, h);
+        if (rowsPerStrip <= 0) rowsPerStrip = h;
+        int rowBytes = (w + 7) / 8;
+        int whiteByte = photometric == 1 ? 0xFF : 0x00;
+
+        int stride = 1;
+        while (stride < (1 << 20)) {
+            long ow = (w + stride - 1L) / stride;
+            long oh = (h + stride - 1L) / stride;
+            if (ow <= MAX_DIM_CCITT && oh <= MAX_DIM_CCITT
+                    && ow * oh <= MAX_PIXELS_CCITT) break;
+            stride *= 2;
+        }
+        while (true) {
+            int outW = (w + stride - 1) / stride;
+            int outH = (h + stride - 1) / stride;
+            Bitmap bmp;
+            try {
+                bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888);
+            } catch (Throwable t) {
+                if (stride >= (1 << 20)) return null;
+                stride *= 2;
+                continue;
+            }
+            bmp.eraseColor(0xFFFFFFFF);
+            decodeCcittIntoBitmap(bmp, tags, offsets, counts, w, h, rowsPerStrip,
+                    pdfType, photometric, fillOrder, whiteByte, stride, outW, rowBytes);
+            return bmp;
+        }
+    }
+
+    private void decodeCcittIntoBitmap(Bitmap bmp, Map<Integer, long[]> tags,
+                                       long[] offsets, long[] counts, int w, int h,
+                                       int rowsPerStrip, int pdfType, int photometric,
+                                       int fillOrder, int whiteByte, int stride,
+                                       int outW, int rowBytes) {
+        byte[] rowBuf = new byte[rowBytes];
+        int[] outRow = new int[outW];
+        boolean[] black = new boolean[outW];
+        int curOy = -1;
+        int stripsTotal = (h + rowsPerStrip - 1) / rowsPerStrip;
+        int[] candTypes = pdfType == 2 ? new int[]{2, 3}
+                : pdfType == 3 ? new int[]{3, 2} : new int[]{pdfType};
+        for (int s = 0; s < stripsTotal; s++) {
+            if (s >= offsets.length) break;
+            int row0 = s * rowsPerStrip;
+            int rows = Math.min(rowsPerStrip, h - row0);
+            byte[] src = sliceStrip(offsets[s], counts, s, fillOrder);
+            if (src == null) {
+                java.util.Arrays.fill(rowBuf, (byte) whiteByte);
+                for (int ry = 0; ry < rows; ry++) {
+                    curOy = poolCcittRow(bmp, rowBuf, w, row0 + ry, photometric,
+                            stride, outW, black, outRow, curOy);
+                }
+                continue;
+            }
+            java.io.InputStream in = null;
+            int firstGot = 0;
+            for (int t : candTypes) {
+                in = openCcitt(src, w, rows, t);
+                if (in == null) continue;
+                try {
+                    firstGot = readRow(in, rowBuf);
+                } catch (IOException e) {
+                    firstGot = 0;
+                }
+                if (firstRow(rows, firstGot)) break;
+                try { in.close(); } catch (IOException ignored) {}
+                in = null;
+            }
+            if (in == null) {
+                java.util.Arrays.fill(rowBuf, (byte) whiteByte);
+                for (int ry = 0; ry < rows; ry++) {
+                    curOy = poolCcittRow(bmp, rowBuf, w, row0 + ry, photometric,
+                            stride, outW, black, outRow, curOy);
+                }
+                continue;
+            }
+            try {
+                for (int ry = 0; ry < rows; ry++) {
+                    int got;
+                    if (ry == 0) {
+                        got = firstGot;
+                    } else {
+                        got = readRow(in, rowBuf);
+                    }
+                    if (got < rowBytes) {
+                        java.util.Arrays.fill(rowBuf, Math.max(0, got), rowBytes,
+                                (byte) whiteByte);
+                    }
+                    curOy = poolCcittRow(bmp, rowBuf, w, row0 + ry, photometric,
+                            stride, outW, black, outRow, curOy);
+                }
+            } catch (IOException ignored) {
+            } finally {
+                try { in.close(); } catch (IOException ignored) {}
+            }
+        }
+        if (curOy >= 0) flushCcittRow(bmp, outRow, black, outW, curOy);
+    }
+
+    private static boolean firstRow(int rows, int got) {
+        return rows > 0 && got > 0;
+    }
+
+    private int poolCcittRow(Bitmap bmp, byte[] rowBuf, int w, int y, int photometric,
+                             int stride, int outW, boolean[] black, int[] outRow,
+                             int curOy) {
+        int oy = y / stride;
+        if (oy != curOy) {
+            if (curOy >= 0) flushCcittRow(bmp, outRow, black, outW, curOy);
+            java.util.Arrays.fill(black, false);
+            curOy = oy;
+        }
+        for (int x = 0; x < w; x++) {
+            int sample = (rowBuf[x >> 3] >> (7 - (x & 7))) & 1;
+            boolean isBlack = photometric == 1 ? sample == 0 : sample == 1;
+            if (isBlack) black[x / stride] = true;
+        }
+        return curOy;
+    }
+
+    private static void flushCcittRow(Bitmap bmp, int[] outRow, boolean[] black,
+                                      int outW, int oy) {
+        for (int i = 0; i < outW; i++) {
+            outRow[i] = black[i] ? 0xFF000000 : 0xFFFFFFFF;
+        }
+        bmp.setPixels(outRow, 0, outW, 0, oy, outW, 1);
+    }
+
+    private byte[] sliceStrip(long offLong, long[] counts, int stripIdx, int fillOrder) {
+        if (offLong < 0 || offLong >= data.length) return null;
+        int off = (int) offLong;
+        long cnt = counts != null && stripIdx < counts.length
+                ? counts[stripIdx] : data.length - off;
+        int len = (int) Math.min(cnt, data.length - off);
+        if (len <= 0) return null;
+        byte[] src = new byte[len];
+        System.arraycopy(data, off, src, 0, len);
+        if (fillOrder == 2) {
+            for (int i = 0; i < src.length; i++) {
+                src[i] = (byte) (Integer.reverse(src[i] & 0xFF) >>> 24);
+            }
+        }
+        return src;
+    }
+
+    private java.io.InputStream openCcitt(byte[] src, int cols, int rows, int type) {
+        try {
+            if (ccittConstructor == null) {
+                Class<?> cls = Class.forName(
+                        "com.tom_roush.pdfbox.filter.CCITTFaxDecoderStream");
+                ccittConstructor = cls.getConstructor(java.io.InputStream.class,
+                        int.class, int.class, long.class, boolean.class);
+                ccittConstructor.setAccessible(true);
+            }
+            long expected = (long) ((cols + 7) / 8) * rows;
+            Object decoder = ccittConstructor.newInstance(
+                    new java.io.ByteArrayInputStream(src), cols, type, expected, false);
+            return (java.io.InputStream) decoder;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static int readRow(java.io.InputStream in, byte[] buf) throws IOException {
+        int got = 0;
+        while (got < buf.length) {
+            int r = in.read(buf, got, buf.length - got);
+            if (r < 0) break;
+            got += r;
+        }
+        return got;
     }
 
     // ------------------------------------------------------------- CCITT fax
@@ -281,33 +482,68 @@ final class TiffParser {
                                 int photometric, int[] pixels, int outW,
                                 int strideX, int strideY) {
         int rowBytes = (cols + 7) / 8;
-        int whiteSample = photometric == 1 ? 1 : 0;
-        for (int ry = 0; ry < rows; ry++) {
-            int y = y0 + ry;
-            if (y % strideY != 0) continue;
-            int oy = y / strideY;
-            int base = oy * outW;
-            int rowOff = ry * rowBytes;
-            for (int x = 0; x < cols; x++) {
-                if (x % strideX != 0) continue;
-                int ox = (x0 + x) / strideX;
-                int sample;
-                int byteIdx = rowOff + x / 8;
-                if (byteIdx < packed.length) {
-                    sample = (packed[byteIdx] >> (7 - (x % 8))) & 1;
-                } else {
-                    sample = whiteSample;
+        if (strideX == 1 && strideY == 1) {
+            int whiteSample = photometric == 1 ? 1 : 0;
+            for (int ry = 0; ry < rows; ry++) {
+                int y = y0 + ry;
+                int oy = y / strideY;
+                int base = oy * outW;
+                int rowOff = ry * rowBytes;
+                for (int x = 0; x < cols; x++) {
+                    int ox = (x0 + x) / strideX;
+                    int sample;
+                    int byteIdx = rowOff + x / 8;
+                    if (byteIdx < packed.length) {
+                        sample = (packed[byteIdx] >> (7 - (x % 8))) & 1;
+                    } else {
+                        sample = whiteSample;
+                    }
+                    int gray = sample == whiteSample ? 255 : 0;
+                    pixels[base + ox] = 0xFF000000 | (gray << 16) | (gray << 8) | gray;
                 }
-                int gray = sample == 0
-                        ? (photometric == 0 ? 255 : 0)
-                        : (photometric == 0 ? 0 : 255);
-                // photometric 0: 0=white; photometric 1: 1=white
-                if (photometric == 0) gray = sample == 0 ? 255 : 0;
-                else gray = sample == 0 ? 0 : 255;
-                pixels[base + ox] = 0xFF000000 | (gray << 16) | (gray << 8) | gray;
+            }
+            return;
+        }
+        // Min-pool: an output pixel is black when any source pixel in
+        // its stride-sized block is black, preserving thin lines.
+        int oy0 = y0 / strideY;
+        int oy1 = (y0 + rows - 1) / strideY;
+        int ox0 = x0 / strideX;
+        int ox1 = (x0 + cols - 1) / strideX;
+        for (int oy = oy0; oy <= oy1; oy++) {
+            int base = oy * outW;
+            int sy0 = Math.max(y0, oy * strideY);
+            int sy1 = Math.min(y0 + rows, (oy + 1) * strideY);
+            for (int ox = ox0; ox <= ox1; ox++) {
+                int sx0 = Math.max(x0, ox * strideX);
+                int sx1 = Math.min(x0 + cols, (ox + 1) * strideX);
+                boolean anyBlack = false;
+                outer:
+                for (int sy = sy0; sy < sy1; sy++) {
+                    int rowOff = (sy - y0) * rowBytes;
+                    for (int sx = sx0; sx < sx1; sx++) {
+                        int lx = sx - x0;
+                        int byteIdx = rowOff + lx / 8;
+                        int sample;
+                        if (byteIdx < packed.length) {
+                            sample = (packed[byteIdx] >> (7 - (lx % 8))) & 1;
+                        } else {
+                            sample = photometric == 1 ? 1 : 0;
+                        }
+                        boolean isBlack = photometric == 1 ? sample == 0 : sample == 1;
+                        if (isBlack) {
+                            anyBlack = true;
+                            break outer;
+                        }
+                    }
+                }
+                pixels[base + ox] = anyBlack ? 0xFF000000 : 0xFFFFFFFF;
             }
         }
     }
+
+    /** Min-pool (darkest sample wins) instead of point sampling. */
+    private boolean poolGray;
 
     private static java.lang.reflect.Constructor<?> ccittConstructor;
 
@@ -496,11 +732,11 @@ final class TiffParser {
                     }
                 }
             }
-            if (y % strideY != 0) continue;
+            if (!poolGray && y % strideY != 0) continue;
             int oy = y / strideY;
             int base = oy * outW;
             for (int x = 0; x < cols; x++) {
-                if (x % strideX != 0) continue;
+                if (!poolGray && x % strideX != 0) continue;
                 int ox = (x0 + x) / strideX;
                 int dest = base + ox;
                 if (planar == 2) {
@@ -514,15 +750,29 @@ final class TiffParser {
                     else if (plane == 1) g = scaled;
                     else if (plane == 2) b = scaled;
                     else a = scaled;
-                    pixels[dest] = composePixel(photometric, sppAll, r, g, b, a,
+                    int mergedPx = composePixel(photometric, sppAll, r, g, b, a,
                             vals, x, bps, colorMap, plane, scaled);
+                    if (poolGray) {
+                        int ng = mergedPx & 0xFF;
+                        int og = pixels[dest] & 0xFF;
+                        int mg = Math.min(og, ng);
+                        mergedPx = 0xFF000000 | (mg << 16) | (mg << 8) | mg;
+                    }
+                    pixels[dest] = mergedPx;
                 } else {
-                    pixels[dest] = composePixel(photometric, sppAll,
+                    int mergedPx = composePixel(photometric, sppAll,
                             scaleSample(vals[x * channels], bps[0]),
                             spp > 1 ? scaleSample(vals[x * channels + 1], bps[1]) : 0,
                             spp > 2 ? scaleSample(vals[x * channels + 2], bps[2]) : 0,
                             spp > 3 ? scaleSample(vals[x * channels + 3], bps[3]) : 255,
                             vals, x * channels, bps, colorMap, -1, 0);
+                    if (poolGray) {
+                        int ng = mergedPx & 0xFF;
+                        int og = pixels[dest] & 0xFF;
+                        int mg = Math.min(og, ng);
+                        mergedPx = 0xFF000000 | (mg << 16) | (mg << 8) | mg;
+                    }
+                    pixels[dest] = mergedPx;
                 }
             }
         }
