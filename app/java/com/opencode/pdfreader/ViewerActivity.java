@@ -8,6 +8,8 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.provider.DocumentsContract;
 import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
@@ -76,6 +78,32 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
     private android.widget.ImageButton prevPageButton;
     private android.widget.ImageButton nextPageButton;
     private int currentSheetIndex = -1;
+
+    private static final class SiblingFile {
+        final String name;
+        final Uri uri;
+        /** Absolute path (file://) or document id (SAF); matches the current file. */
+        final String id;
+
+        SiblingFile(String name, Uri uri, String id) {
+            this.name = name;
+            this.uri = uri;
+            this.id = id;
+        }
+    }
+
+    private static final class SiblingList {
+        final java.util.List<SiblingFile> files;
+        final int index;
+
+        SiblingList(java.util.List<SiblingFile> files, int index) {
+            this.files = files;
+            this.index = index;
+        }
+    }
+
+    private java.util.List<SiblingFile> siblingFiles;
+    private int siblingIndex = -1;
     private TextView searchCount;
     private TextView loadingText;
     private TextView loadingPercent;
@@ -172,9 +200,10 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         findViewById(R.id.btn_next_match).setOnClickListener(v -> moveMatch(1));
         prevPageButton = findViewById(R.id.btn_prev_page);
         nextPageButton = findViewById(R.id.btn_next_page);
-        prevPageButton.setOnClickListener(v -> movePage(-1));
-        nextPageButton.setOnClickListener(v -> movePage(1));
-        findViewById(R.id.btn_fit_width).setOnClickListener(v -> pdfView.resetZoom());
+        prevPageButton.setOnClickListener(v -> moveFile(-1));
+        nextPageButton.setOnClickListener(v -> moveFile(1));
+        prevPageButton.setEnabled(false);
+        nextPageButton.setEnabled(false);
         pageIndicator.setOnClickListener(v -> {
             if (model != null && !model.getSheetMarks().isEmpty()) {
                 showSheetPicker();
@@ -347,6 +376,7 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
             }
         });
         model.startIndexing();
+        loadSiblingFiles(uri);
         updatePageIndicator(currentPage);
         bottomBar.setVisibility(chromeVisible ? View.VISIBLE : View.GONE);
         RecentStore.upsert(this, uriString, documentName, currentPage);
@@ -528,22 +558,199 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         updateSearchCount();
     }
 
-    private void movePage(int delta) {
-        if (model == null) return;
-        if (!model.getSheetMarks().isEmpty()) {
-            int target = currentSheetIndex + delta;
-            if (target < 0) target = 0;
-            if (target >= model.getSheetMarks().size()) {
-                target = model.getSheetMarks().size() - 1;
+    // ----------------------------------------------------- folder navigation
+
+    private void loadSiblingFiles(final Uri uri) {
+        siblingFiles = null;
+        siblingIndex = -1;
+        updateFileNavButtons();
+        loader.execute(() -> {
+            final SiblingList result = computeSiblings(uri);
+            runOnUiThread(() -> {
+                if (destroyed) return;
+                siblingFiles = result.files.isEmpty() ? null : result.files;
+                siblingIndex = result.index;
+                updateFileNavButtons();
+            });
+        });
+    }
+
+    private SiblingList computeSiblings(Uri uri) {
+        try {
+            File direct = null;
+            String scheme = uri.getScheme();
+            if ("file".equals(scheme)) {
+                String path = uri.getPath();
+                if (path != null) direct = new File(path);
+            } else {
+                direct = Utils.resolveDirectFile(this, uri);
             }
-            goToSheet(target);
+            if (direct != null && direct.isFile()) {
+                SiblingList fromDir = siblingsFromDir(direct);
+                if (!fromDir.files.isEmpty()) return fromDir;
+            }
+            if ("content".equals(scheme)) {
+                SiblingList fromSaf = siblingsFromSaf(uri);
+                if (!fromSaf.files.isEmpty()) return fromSaf;
+            }
+        } catch (Throwable ignored) {
+        }
+        return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
+    }
+
+    private SiblingList siblingsFromDir(File current) {
+        File dir = current.getParentFile();
+        if (dir == null) return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
+        File[] files = dir.listFiles();
+        if (files == null) return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
+        java.util.List<File> matched = new ArrayList<>();
+        for (File f : files) {
+            if (f.isFile() && DocumentConverter.isSupportedName(f.getName())) {
+                matched.add(f);
+            }
+        }
+        java.util.Collections.sort(matched, (a, b) -> naturalCompare(a.getName(), b.getName()));
+        java.util.List<SiblingFile> out = new ArrayList<>();
+        int index = -1;
+        String curPath = current.getAbsolutePath();
+        for (File f : matched) {
+            if (f.getAbsolutePath().equals(curPath)) index = out.size();
+            out.add(new SiblingFile(f.getName(), Uri.fromFile(f), f.getAbsolutePath()));
+        }
+        if (index < 0) {
+            for (int i = 0; i < out.size(); i++) {
+                if (out.get(i).name.equals(current.getName())) {
+                    index = i;
+                    break;
+                }
+            }
+        }
+        return new SiblingList(out, index);
+    }
+
+    private SiblingList siblingsFromSaf(Uri uri) {
+        String authority = uri.getAuthority();
+        if (authority == null) return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
+        String docId = DocumentsContract.getDocumentId(uri);
+        if (docId == null) return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
+        int colon = docId.indexOf(':');
+        if (colon < 0) return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
+        String volume = docId.substring(0, colon);
+        String rel = docId.substring(colon + 1);
+        int slash = rel.lastIndexOf('/');
+        String parentRel = slash >= 0 ? rel.substring(0, slash) : "";
+        String parentDocId = volume + ":" + parentRel;
+        Uri treeUri = DocumentsContract.buildTreeDocumentUri(authority, parentDocId);
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId);
+        java.util.List<SiblingFile> out = new ArrayList<>();
+        Cursor c = null;
+        try {
+            c = getContentResolver().query(children,
+                    new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                    null, null, null);
+            if (c == null) return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
+            int idCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID);
+            int nameCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+            if (idCol < 0 || nameCol < 0) {
+                return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
+            }
+            while (c.moveToNext()) {
+                String childId = c.getString(idCol);
+                String name = c.getString(nameCol);
+                if (childId == null || name == null) continue;
+                if (!DocumentConverter.isSupportedName(name)) continue;
+                Uri childUri = DocumentsContract.buildDocumentUriUsingTree(
+                        treeUri, childId);
+                out.add(new SiblingFile(name, childUri, childId));
+            }
+        } catch (Throwable ignored) {
+            return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
+        } finally {
+            if (c != null) c.close();
+        }
+        java.util.Collections.sort(out, (a, b) -> naturalCompare(a.name, b.name));
+        int index = -1;
+        for (int i = 0; i < out.size(); i++) {
+            if (docId.equals(out.get(i).id)) {
+                index = i;
+                break;
+            }
+        }
+        if (index < 0 && documentName != null) {
+            for (int i = 0; i < out.size(); i++) {
+                if (documentName.equals(out.get(i).name)) {
+                    index = i;
+                    break;
+                }
+            }
+        }
+        return new SiblingList(out, index);
+    }
+
+    private void updateFileNavButtons() {
+        if (prevPageButton == null || nextPageButton == null) return;
+        boolean hasList = siblingFiles != null && !siblingFiles.isEmpty() && siblingIndex >= 0;
+        boolean canPrev = hasList && siblingIndex > 0;
+        boolean canNext = hasList && siblingIndex < siblingFiles.size() - 1;
+        prevPageButton.setEnabled(canPrev);
+        nextPageButton.setEnabled(canNext);
+        prevPageButton.setContentDescription(getString(
+                hasList ? R.string.cd_prev_file : R.string.cd_prev_page));
+        nextPageButton.setContentDescription(getString(
+                hasList ? R.string.cd_next_file : R.string.cd_next_page));
+    }
+
+    private void moveFile(int delta) {
+        if (siblingFiles == null || siblingIndex < 0) return;
+        int target = siblingIndex + delta;
+        if (target < 0 || target >= siblingFiles.size()) return;
+        SiblingFile sibling = siblingFiles.get(target);
+        Utils.takePersistableRead(this, sibling.uri);
+        if (Utils.isArchiveName(sibling.name)) {
+            Intent archive = new Intent(this, ArchiveActivity.class);
+            archive.setData(sibling.uri);
+            archive.putExtra(MainActivity.EXTRA_URI, sibling.uri.toString());
+            archive.putExtra(MainActivity.EXTRA_NAME, sibling.name);
+            archive.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(archive);
             return;
         }
-        int target = pdfView.getCurrentPage() + delta;
-        if (target < 0) target = 0;
-        if (target >= pageCount) target = pageCount - 1;
-        pdfView.goToPage(target);
-        updatePageIndicator(target);
+        Intent viewer = new Intent(this, ViewerActivity.class);
+        viewer.setData(sibling.uri);
+        viewer.putExtra(MainActivity.EXTRA_URI, sibling.uri.toString());
+        viewer.putExtra(MainActivity.EXTRA_NAME, sibling.name);
+        viewer.putExtra(MainActivity.EXTRA_PAGE, 0);
+        viewer.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(viewer);
+    }
+
+    private static int naturalCompare(String a, String b) {
+        String la = a.toLowerCase(Locale.ROOT);
+        String lb = b.toLowerCase(Locale.ROOT);
+        int i = 0;
+        int j = 0;
+        while (i < la.length() && j < lb.length()) {
+            char ca = la.charAt(i);
+            char cb = lb.charAt(j);
+            if (Character.isDigit(ca) && Character.isDigit(cb)) {
+                int si = i;
+                int sj = j;
+                while (i < la.length() && Character.isDigit(la.charAt(i))) i++;
+                while (j < lb.length() && Character.isDigit(lb.charAt(j))) j++;
+                String da = la.substring(si, i).replaceFirst("^0+", "");
+                String db = lb.substring(sj, j).replaceFirst("^0+", "");
+                if (da.length() != db.length()) return da.length() - db.length();
+                int cmp = da.compareTo(db);
+                if (cmp != 0) return cmp;
+            } else {
+                if (ca != cb) return ca - cb;
+                i++;
+                j++;
+            }
+        }
+        return (la.length() - i) - (lb.length() - j);
     }
 
     private int sheetIndexForPage(int page) {
@@ -972,14 +1179,7 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
             String name = model.getSheetMarks().get(idx).name;
             pageIndicator.setText(name);
             pageIndicator.setContentDescription(name);
-            if (prevPageButton != null) {
-                prevPageButton.setEnabled(idx > 0);
-                prevPageButton.setContentDescription(getString(R.string.prev_sheet));
-            }
-            if (nextPageButton != null) {
-                nextPageButton.setEnabled(idx < model.getSheetMarks().size() - 1);
-                nextPageButton.setContentDescription(getString(R.string.next_sheet));
-            }
+            updateFileNavButtons();
             return;
         }
         currentSheetIndex = -1;

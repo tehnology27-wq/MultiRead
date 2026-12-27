@@ -15,6 +15,8 @@
     <string name="cd_prev_match">Previous match</string>
     <string name="cd_next_match">Next match</string>
     <string name="cd_prev_page">Previous page</string>
+    <string name="cd_prev_file">Previous file</string>
+    <string name="cd_next_file">Next file</string>
     <string name="cd_next_page">Next page</string>
     <string name="cd_remove_recent">Remove from recent</string>
 
