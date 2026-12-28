@@ -113,6 +113,7 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
     private Uri treeGrantUri;
     private boolean folderNavPossible;
     private int pendingFileDelta;
+    private boolean siblingLoading;
     private TextView searchCount;
     private TextView loadingText;
     private TextView loadingPercent;
@@ -577,11 +578,13 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         currentSourceUri = uri;
         siblingFiles = null;
         siblingIndex = -1;
+        siblingLoading = true;
         updateFileNavButtons();
         loader.execute(() -> {
             final SiblingList result = computeSiblings(uri);
             runOnUiThread(() -> {
                 if (destroyed) return;
+                siblingLoading = false;
                 siblingFiles = result.files.isEmpty() ? null : result.files;
                 siblingIndex = result.index;
                 folderNavPossible = computeFolderNavPossible(uri);
@@ -829,8 +832,45 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         nextFileButton.setContentDescription(getString(R.string.cd_next_file));
     }
 
+    private int findCurrentSiblingIndex() {
+        if (siblingFiles == null || currentSourceUri == null) return -1;
+        for (int i = 0; i < siblingFiles.size(); i++) {
+            if (currentSourceUri.equals(siblingFiles.get(i).uri)) return i;
+        }
+        try {
+            String docId = DocumentsContract.getDocumentId(currentSourceUri);
+            if (docId != null) {
+                for (int i = 0; i < siblingFiles.size(); i++) {
+                    if (docId.equals(siblingFiles.get(i).id)) return i;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (documentName != null) {
+            for (int i = 0; i < siblingFiles.size(); i++) {
+                if (documentName.equals(siblingFiles.get(i).name)) return i;
+            }
+            if (isFrfName(documentName)) {
+                int dot = documentName.lastIndexOf('.');
+                String base = dot > 0 ? documentName.substring(0, dot) : documentName;
+                for (int i = 0; i < siblingFiles.size(); i++) {
+                    String n = siblingFiles.get(i).name;
+                    if (n.equalsIgnoreCase(base + ".tif")
+                            || n.equalsIgnoreCase(base + ".tiff")) return i;
+                }
+            }
+        }
+        return -1;
+    }
+
     private void moveFile(int delta) {
-        if (siblingFiles == null || siblingIndex < 0) {
+        if (siblingLoading) {
+            // Sibling list is being recomputed (e.g. right after a
+            // same-window navigation); apply the step when it lands.
+            pendingFileDelta = delta;
+            return;
+        }
+        if (siblingFiles == null || siblingFiles.isEmpty()) {
             // No sibling list (yet): a single-document SAF grant does
             // not include the parent folder, so ask the user for tree
             // access to it and continue once granted.
@@ -838,8 +878,17 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
             if (!requestFolderAccess()) pendingFileDelta = 0;
             return;
         }
-        int target = siblingIndex + delta;
-        if (target < 0 || target >= siblingFiles.size()) return;
+        if (siblingIndex < 0) siblingIndex = findCurrentSiblingIndex();
+        int target;
+        if (siblingIndex < 0) {
+            // Current file is not in the list (e.g. it was filtered
+            // out): jump to the first/last sibling instead of
+            // re-requesting folder access in a loop.
+            target = delta > 0 ? 0 : siblingFiles.size() - 1;
+        } else {
+            target = siblingIndex + delta;
+            if (target < 0 || target >= siblingFiles.size()) return;
+        }
         SiblingFile sibling = siblingFiles.get(target);
         Utils.takePersistableRead(this, sibling.uri);
         if (Utils.isArchiveName(sibling.name)) {
@@ -853,6 +902,7 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
             return;
         }
         if (!isOpenFilesNewWindow()) {
+            siblingIndex = target;
             openSiblingInCurrentWindow(sibling);
             return;
         }
