@@ -6,5 +6,8 @@
     <item android:id="@+id/action_share" android:title="@string/share" />
     <item android:id="@+id/action_print" android:title="@string/print" />
     <item android:id="@+id/action_open_with" android:title="@string/open_with" />
+    <item android:id="@+id/action_open_files_new_window"
+        android:title="@string/open_files_new_window"
+        android:checkable="true" />
     <item android:id="@+id/action_info" android:title="@string/info" />
 </menu>

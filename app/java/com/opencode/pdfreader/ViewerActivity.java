@@ -53,6 +53,8 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
     private static final int REQ_EXPORT_TEXT = 3002;
     private static final int REQ_OPEN_OTHER = 3003;
     private static final int REQ_OPEN_TREE = 3004;
+    private static final String PREFS_NAME = "viewer_settings";
+    private static final String PREF_OPEN_FILES_NEW_WINDOW = "open_files_new_window";
 
     private PdfView pdfView;
     private PdfDocumentModel model;
@@ -850,6 +852,10 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
             startActivity(archive);
             return;
         }
+        if (!isOpenFilesNewWindow()) {
+            openSiblingInCurrentWindow(sibling);
+            return;
+        }
         Intent viewer = new Intent(this, ViewerActivity.class);
         viewer.setData(sibling.uri);
         viewer.putExtra(MainActivity.EXTRA_URI, sibling.uri.toString());
@@ -857,6 +863,29 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         viewer.putExtra(MainActivity.EXTRA_PAGE, 0);
         viewer.addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(viewer);
+    }
+
+    /**
+     * Replaces the current document with a sibling file in this same
+     * window/activity (used when "browse files in new window" is off).
+     * Archives still open in ArchiveActivity as before.
+     */
+    private void openSiblingInCurrentWindow(SiblingFile sibling) {
+        if (searchOpen) closeSearch();
+        Intent intent = getIntent();
+        if (intent != null) {
+            intent.setData(sibling.uri);
+            intent.putExtra(MainActivity.EXTRA_URI, sibling.uri.toString());
+            intent.putExtra(MainActivity.EXTRA_NAME, sibling.name);
+            intent.putExtra(MainActivity.EXTRA_PAGE, 0);
+            setIntent(intent);
+        }
+        uriString = sibling.uri.toString();
+        documentName = sibling.name;
+        initialPage = 0;
+        currentPage = 0;
+        titleView.setText(sibling.name);
+        startLoad(sibling.uri, sibling.name, 0, null);
     }
 
     private static int naturalCompare(String a, String b) {
@@ -1012,12 +1041,33 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         startActivity(Intent.createChooser(send, getString(R.string.share)));
     }
 
+    private boolean isOpenFilesNewWindow() {
+        return getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getBoolean(PREF_OPEN_FILES_NEW_WINDOW, true);
+    }
+
+    private void setOpenFilesNewWindow(boolean value) {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putBoolean(PREF_OPEN_FILES_NEW_WINDOW, value).apply();
+    }
+
     private void showOverflow(View anchor) {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.setGravity(Gravity.END);
         menu.inflate(R.menu.viewer_menu);
+        android.view.MenuItem newWindowItem =
+                menu.getMenu().findItem(R.id.action_open_files_new_window);
+        if (newWindowItem != null) {
+            newWindowItem.setChecked(isOpenFilesNewWindow());
+        }
         menu.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
+            if (id == R.id.action_open_files_new_window) {
+                boolean newValue = !isOpenFilesNewWindow();
+                setOpenFilesNewWindow(newValue);
+                item.setChecked(newValue);
+                return true;
+            }
             if (id == R.id.action_save_copy) {
                 requestSaveCopy();
                 return true;

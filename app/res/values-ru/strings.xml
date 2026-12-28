@@ -61,6 +61,7 @@
     <string name="selection_action">Выделенный текст</string>
 
     <string name="save_copy">Сохранить файл как…</string>
+    <string name="open_files_new_window">Пролистывать файлы в новом окне</string>
     <string name="save_to_downloads">Сохранить в Загрузки</string>
     <string name="saved_to_downloads">Сохранено в Загрузки/%1$s</string>
     <string name="export_text">Экспорт текста</string>
