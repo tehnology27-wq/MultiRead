@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
@@ -237,6 +238,19 @@ public final class PdfDocumentModel {
         File retainedOriginal = null;
         boolean retainedOwned = false;
         DocumentConverter.Format format = DocumentConverter.detect(file, name);
+        if (format == DocumentConverter.Format.FRF) {
+            File companion = resolveFrfCompanion(app, uri, file);
+            if (companion == null) {
+                if (owned) file.delete();
+                throw new DocumentConverter.ConversionException(
+                        "FRF companion TIFF not found", null);
+            }
+            String cachePdf = new File(app.getCacheDir(), "pdf").getAbsolutePath();
+            boolean companionOwned = companion.getAbsolutePath().startsWith(cachePdf);
+            if (owned && companion != file) file.delete();
+            file = companion;
+            owned = companionOwned;
+        }
         if (format != DocumentConverter.Format.PDF) {
             if (format == DocumentConverter.Format.UNKNOWN) {
                 if (owned) file.delete();
@@ -930,6 +944,65 @@ public final class PdfDocumentModel {
             }
             return detailDoc;
         }
+    }
+
+    /**
+     * Finds the TIFF page belonging to an FR5S sidecar: next to the
+     * source file, at the resolved real path, or via a guessed SAF
+     * sibling document URI copied to a temp file.
+     */
+    private static File resolveFrfCompanion(Context app, Uri uri, File source) {
+        File sameDir = DocumentConverter.findFrfCompanionTiff(source);
+        if (sameDir != null) return sameDir;
+        try {
+            File direct = Utils.resolveDirectFile(app, uri);
+            if (direct != null) {
+                File sib = DocumentConverter.findFrfCompanionTiff(direct);
+                if (sib != null) return sib;
+            }
+        } catch (Throwable ignored) {
+        }
+        if (uri != null && "content".equals(uri.getScheme())) {
+            return copySafFrfCompanion(app, uri);
+        }
+        return null;
+    }
+
+    private static File copySafFrfCompanion(Context app, Uri uri) {
+        try {
+            String authority = uri.getAuthority();
+            String docId = DocumentsContract.getDocumentId(uri);
+            if (authority == null || docId == null) return null;
+            int colon = docId.indexOf(':');
+            if (colon < 0) return null;
+            String volume = docId.substring(0, colon);
+            String rel = docId.substring(colon + 1);
+            int slash = rel.lastIndexOf('/');
+            String parentRel = slash >= 0 ? rel.substring(0, slash) : "";
+            String fileName = slash >= 0 ? rel.substring(slash + 1) : rel;
+            int dot = fileName.lastIndexOf('.');
+            String base = dot > 0 ? fileName.substring(0, dot) : fileName;
+            String parentDocId = volume + ":" + parentRel;
+            Uri treeUri = DocumentsContract.buildTreeDocumentUri(authority, parentDocId);
+            File dir = new File(app.getCacheDir(), "pdf");
+            if (!dir.exists() && !dir.mkdirs()) return null;
+            String[] exts = {".tif", ".tiff", ".TIF", ".TIFF"};
+            for (String ext : exts) {
+                String childRel = (parentRel.isEmpty() ? base : parentRel + "/" + base) + ext;
+                String childDocId = volume + ":" + childRel;
+                Uri child = DocumentsContract.buildDocumentUriUsingTree(treeUri, childDocId);
+                File out = new File(dir, "frf-" + UUID.randomUUID().toString() + ".tif");
+                try {
+                    Utils.copyUriToFile(app, child, out);
+                    if (out.length() > 0) return out;
+                    out.delete();
+                } catch (Throwable ignored) {
+                    out.delete();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
     }
 
     public void close() {

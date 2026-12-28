@@ -353,6 +353,8 @@ public final class Utils {
                 return "text/markdown";
             case "chm":
                 return "application/vnd.ms-htmlhelp";
+            case "frf":
+                return "application/octet-stream";
             case "html":
             case "htm":
             case "shtml":
@@ -412,6 +414,7 @@ public final class Utils {
                 case "potx":
                 case "potm":
                 case "chm":
+                case "frf":
                 case "html":
                 case "htm":
                 case "xhtml":

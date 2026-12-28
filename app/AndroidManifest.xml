@@ -197,6 +197,10 @@
                 <data android:scheme="content" android:pathPattern=".*\\.chm" />
                 <data android:scheme="file" android:pathPattern=".*\\.CHM" />
                 <data android:scheme="content" android:pathPattern=".*\\.CHM" />
+                <data android:scheme="file" android:pathPattern=".*\\.frf" />
+                <data android:scheme="content" android:pathPattern=".*\\.frf" />
+                <data android:scheme="file" android:pathPattern=".*\\.FRF" />
+                <data android:scheme="content" android:pathPattern=".*\\.FRF" />
                 <data android:scheme="content" android:pathPattern=".*\\.html" />
                 <data android:scheme="content" android:pathPattern=".*\\.HTML" />
                 <data android:scheme="file" android:pathPattern=".*\\.html" />

@@ -664,6 +664,17 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
     }
 
+    private static boolean isFrfName(String name) {
+        return "frf".equals(DocumentConverter.extension(name));
+    }
+
+    private static boolean hasCompanionTiff(String name, java.util.Set<String> lowerNames) {
+        int dot = name.lastIndexOf('.');
+        if (dot < 0) return false;
+        String base = name.substring(0, dot).toLowerCase(Locale.ROOT);
+        return lowerNames.contains(base + ".tif") || lowerNames.contains(base + ".tiff");
+    }
+
     private SiblingList siblingsFromDir(File current) {
         File dir = current.getParentFile();
         if (dir == null) return new SiblingList(java.util.Collections.<SiblingFile>emptyList(), -1);
@@ -675,17 +686,35 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
                 matched.add(f);
             }
         }
-        java.util.Collections.sort(matched, (a, b) -> naturalCompare(a.getName(), b.getName()));
+        java.util.Set<String> lowerNames = new java.util.HashSet<>();
+        for (File f : matched) lowerNames.add(f.getName().toLowerCase(Locale.ROOT));
+        java.util.List<File> filtered = new ArrayList<>();
+        for (File f : matched) {
+            if (isFrfName(f.getName()) && hasCompanionTiff(f.getName(), lowerNames)) continue;
+            filtered.add(f);
+        }
+        java.util.Collections.sort(filtered, (a, b) -> naturalCompare(a.getName(), b.getName()));
         java.util.List<SiblingFile> out = new ArrayList<>();
         int index = -1;
         String curPath = current.getAbsolutePath();
-        for (File f : matched) {
+        for (File f : filtered) {
             if (f.getAbsolutePath().equals(curPath)) index = out.size();
             out.add(new SiblingFile(f.getName(), Uri.fromFile(f), f.getAbsolutePath()));
         }
         if (index < 0) {
             for (int i = 0; i < out.size(); i++) {
                 if (out.get(i).name.equals(current.getName())) {
+                    index = i;
+                    break;
+                }
+            }
+        }
+        if (index < 0 && isFrfName(current.getName())) {
+            int dot = current.getName().lastIndexOf('.');
+            String base = dot > 0 ? current.getName().substring(0, dot) : current.getName();
+            for (int i = 0; i < out.size(); i++) {
+                String n = out.get(i).name;
+                if (n.equalsIgnoreCase(base + ".tif") || n.equalsIgnoreCase(base + ".tiff")) {
                     index = i;
                     break;
                 }
@@ -747,6 +776,14 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         } finally {
             if (c != null) c.close();
         }
+        java.util.Set<String> lowerNames = new java.util.HashSet<>();
+        for (SiblingFile sf : out) lowerNames.add(sf.name.toLowerCase(Locale.ROOT));
+        java.util.List<SiblingFile> filtered = new ArrayList<>();
+        for (SiblingFile sf : out) {
+            if (isFrfName(sf.name) && hasCompanionTiff(sf.name, lowerNames)) continue;
+            filtered.add(sf);
+        }
+        out = filtered;
         java.util.Collections.sort(out, (a, b) -> naturalCompare(a.name, b.name));
         int index = -1;
         for (int i = 0; i < out.size(); i++) {
@@ -758,6 +795,17 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
         if (index < 0 && documentName != null) {
             for (int i = 0; i < out.size(); i++) {
                 if (documentName.equals(out.get(i).name)) {
+                    index = i;
+                    break;
+                }
+            }
+        }
+        if (index < 0 && documentName != null && isFrfName(documentName)) {
+            int dot = documentName.lastIndexOf('.');
+            String base = dot > 0 ? documentName.substring(0, dot) : documentName;
+            for (int i = 0; i < out.size(); i++) {
+                String n = out.get(i).name;
+                if (n.equalsIgnoreCase(base + ".tif") || n.equalsIgnoreCase(base + ".tiff")) {
                     index = i;
                     break;
                 }

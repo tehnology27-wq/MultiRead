@@ -18,7 +18,7 @@ import java.util.Locale;
  */
 final class DocumentConverter {
     enum Format {
-        PDF, DOC, DOCX, TXT, RTF, XLS, XLSX, CSV, JPG, PNG, TIFF, BMP, SVG, DWG, DXF, DJVU, MD, PPT, PPTX, CHM, HTML, UNKNOWN
+        PDF, DOC, DOCX, TXT, RTF, XLS, XLSX, CSV, JPG, PNG, TIFF, BMP, SVG, DWG, DXF, DJVU, MD, PPT, PPTX, CHM, HTML, FRF, UNKNOWN
     }
 
     static final class UnsupportedFormatException extends IOException {
@@ -97,6 +97,10 @@ final class DocumentConverter {
                 && head[10] == 'V' && (head[11] == 'U' || head[11] == 'M')) {
             return Format.DJVU;
         }
+        if (head.length >= 4 && head[0] == 'F' && head[1] == 'R' && head[2] == '5'
+                && head[3] == 'S') {
+            return Format.FRF;
+        }
         if (head.length >= 4 && head[0] == 'A' && head[1] == 'C' && head[2] == '1'
                 && head[3] == '0') {
             return Format.DWG;
@@ -133,6 +137,7 @@ final class DocumentConverter {
         if ("dwg".equals(extension) || "dwt".equals(extension)) return Format.DWG;
         if ("dxf".equals(extension)) return Format.DXF;
         if ("djvu".equals(extension) || "djv".equals(extension)) return Format.DJVU;
+        if ("frf".equals(extension)) return Format.FRF;
         if ("md".equals(extension) || "markdown".equals(extension)) return Format.MD;
         if ("chm".equals(extension)) return Format.CHM;
         if ("ppt".equals(extension) || "pps".equals(extension) || "pot".equals(extension)) {
@@ -293,6 +298,9 @@ final class DocumentConverter {
                 case HTML:
                     content = HtmlFileParser.parse(source, progress);
                     break;
+                case FRF:
+                    content = parseFrf(source);
+                    break;
                 case PDF:
                     throw new UnsupportedFormatException("Already a PDF");
                 default:
@@ -378,6 +386,45 @@ final class DocumentConverter {
             }
         }
         return java.util.Collections.emptyList();
+    }
+
+    /**
+     * FRF files with the FR5S magic are tiny per-page metadata
+     * sidecars (dimensions/dpi/hash) for scanned TIFF pages; they
+     * carry no image data themselves. Opening one means opening the
+     * TIFF page with the same base name in the same folder.
+     */
+    private static DocContent parseFrf(File source) throws IOException {
+        File companion = findFrfCompanionTiff(source);
+        if (companion == null) {
+            throw new ConversionException("FRF companion TIFF not found", null);
+        }
+        return TiffParser.parse(companion);
+    }
+
+    static File findFrfCompanionTiff(File frf) {
+        if (frf == null) return null;
+        File dir = frf.getParentFile();
+        if (dir == null) return null;
+        String name = frf.getName();
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String[] exts = {".tif", ".tiff", ".TIF", ".TIFF"};
+        for (String ext : exts) {
+            File cand = new File(dir, base + ext);
+            if (cand.isFile() && cand.canRead()) return cand;
+        }
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File f : files) {
+                String fn = f.getName();
+                if (f.isFile() && (fn.equalsIgnoreCase(base + ".tif")
+                        || fn.equalsIgnoreCase(base + ".tiff"))) {
+                    return f;
+                }
+            }
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------ text
@@ -632,6 +679,8 @@ final class DocumentConverter {
                 return "PPTX";
             case "chm":
                 return "CHM";
+            case "frf":
+                return "FRF";
             case "html":
             case "htm":
             case "xhtml":
@@ -683,6 +732,7 @@ final class DocumentConverter {
             case "potx":
             case "potm":
             case "chm":
+            case "frf":
             case "html":
             case "htm":
             case "xhtml":
@@ -736,6 +786,8 @@ final class DocumentConverter {
                 return "CHM";
             case HTML:
                 return "HTML";
+            case FRF:
+                return "FRF";
             case PDF:
                 return "PDF";
             default:
