@@ -864,6 +864,13 @@ public final class ViewerActivity extends Activity implements PdfView.Listener {
     }
 
     private void moveFile(int delta) {
+        // Temporary diagnostic: overwritten by onDocumentReady on success.
+        subtitleView.setText("moveFile d=" + delta
+                + " list=" + (siblingFiles == null ? "null" : siblingFiles.size())
+                + " idx=" + siblingIndex
+                + " loading=" + siblingLoading
+                + " newWin=" + isOpenFilesNewWindow()
+                + " poss=" + folderNavPossible);
         if (siblingLoading) {
             // Sibling list is being recomputed (e.g. right after a
             // same-window navigation); apply the step when it lands.

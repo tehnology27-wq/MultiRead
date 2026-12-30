@@ -249,6 +249,12 @@ public final class PdfView extends View {
     }
 
     public void setDocument(PdfDocumentModel model, int initialPage) {
+        // Drop bitmaps rendered for the previous document and make any
+        // in-flight renders stale, so a same-window navigation cannot
+        // keep showing the previous file's pages.
+        renderGeneration++;
+        bitmapCache.evictAll();
+        rendering.clear();
         cancelZoomAnimation();
         mainHandler.removeCallbacks(hideFastScrollRunnable);
         fastScrollAlpha = 0f;
